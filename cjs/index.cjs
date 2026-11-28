@@ -135,6 +135,37 @@ const CSP_ORDER = [
 ];
 
 const CSP_BOOLEAN = new Set(['upgrade-insecure-requests', 'block-all-mixed-content']);
+const CSP_ASCII_WHITESPACE_RE = /[\t\n\f\r ]+/;
+const CSP_ASCII_ONLY_RE = /^[\x00-\x7F]*$/;
+const CSP_BASE64_DATA_RE = /^[A-Za-z0-9+/_-]+$/;
+const CSP_HASH_DIGEST_BYTES = { sha256: 32, sha384: 48, sha512: 64 };
+
+function trimCspAsciiWhitespace(value) {
+  return value.replace(/^[\t\n\f\r ]+/, '').replace(/[\t\n\f\r ]+$/, '');
+}
+
+function splitCspAsciiWhitespace(value) {
+  return value.split(CSP_ASCII_WHITESPACE_RE).filter((token) => token.length > 0);
+}
+
+function asciiLowerCase(value) {
+  return value.replace(/[A-Z]/g, (character) => character.toLowerCase());
+}
+
+function decodedCspBase64Length(payload) {
+  if (typeof payload !== 'string' || payload.length === 0) return null;
+  let padding = 0;
+  while (payload.charCodeAt(payload.length - 1 - padding) === 61) padding += 1;
+  if (padding > 2) return null;
+  const dataLength = payload.length - padding;
+  if (dataLength === 0 || dataLength % 4 === 1) return null;
+  const data = payload.slice(0, dataLength);
+  if (!CSP_BASE64_DATA_RE.test(data)) return null;
+  const remainder = dataLength % 4;
+  const requiredPadding = remainder === 0 ? 0 : 4 - remainder;
+  if (padding !== 0 && padding !== requiredPadding) return null;
+  return Math.floor(dataLength * 6 / 8);
+}
 
 const CSP_PRESETS = Object.freeze({
   strict: Object.freeze({
@@ -168,15 +199,16 @@ function parseCspString(header, field = 'csp') {
   assertSafeHeaderValue(header, field);
   const directives = {};
   for (const part of header.split(';')) {
-    const trimmed = part.trim();
+    const trimmed = trimCspAsciiWhitespace(part);
     if (trimmed === '') continue;
-    const pieces = trimmed.split(/\s+/);
-    const name = pieces[0].toLowerCase();
+    if (!CSP_ASCII_ONLY_RE.test(trimmed)) continue;
+    const pieces = splitCspAsciiWhitespace(trimmed);
+    const name = asciiLowerCase(pieces[0]);
     if (!CSP_NAME_RE.test(name)) {
       fail(CODE.CSP_DIRECTIVE, 'invalid CSP directive name', field, pieces[0]);
     }
     const values = pieces.slice(1);
-    directives[name] = directives[name] ? directives[name].concat(values) : values.slice();
+    if (!Object.prototype.hasOwnProperty.call(directives, name)) directives[name] = values.slice();
   }
   return directives;
 }
@@ -189,7 +221,7 @@ function splitCspSources(value, field) {
     fail(CODE.CSP_SOURCE, 'semicolon or comma is not allowed in a CSP source', field, value);
   }
   assertSafeHeaderValue(value, field);
-  return value.split(/\s+/).filter((token) => token.length > 0);
+  return splitCspAsciiWhitespace(value);
 }
 
 function normalizeCspSources(name, input) {
@@ -210,7 +242,7 @@ function normalizeCspSources(name, input) {
       tokens.push(token);
     }
   }
-  if (tokens.indexOf("'none'") !== -1 && tokens.length > 1) {
+  if (hasCspKeyword(tokens, "'none'") && tokens.length > 1) {
     fail(CODE.CSP_SOURCE, "'none' cannot be combined with other sources", name, tokens);
   }
   for (const token of tokens) {
@@ -264,7 +296,7 @@ function normalizeCspPolicy(policy, options = {}) {
 
   for (const key of Object.keys(source)) {
     if (CSP_INLINE_OPTIONS.has(key)) continue;
-    const name = key.toLowerCase();
+    const name = asciiLowerCase(key);
     if (!CSP_NAME_RE.test(name)) {
       fail(CODE.CSP_DIRECTIVE, 'invalid CSP directive name', 'policy', key);
     }
@@ -283,7 +315,7 @@ function normalizeCspPolicy(policy, options = {}) {
     for (const name of ['script-src', 'style-src']) {
       directives[name] = directives[name] || [];
       if (directives[name].indexOf(token) === -1) directives[name].push(token);
-      const noneIndex = directives[name].indexOf("'none'");
+      const noneIndex = directives[name].findIndex((value) => isCspKeyword(value, "'none'"));
       if (noneIndex !== -1) directives[name].splice(noneIndex, 1);
     }
   }
@@ -299,12 +331,12 @@ function normalizeCspPolicy(policy, options = {}) {
     } else {
       fail(CODE.INVALID_INPUT, 'hash must be a string or an {algorithm, value} object', 'hashes', hash);
     }
-    if (!/^'(sha256|sha384|sha512)-[A-Za-z0-9+/=_-]+'$/.test(token)) {
+    if (!/^'[sS][hH][aA](?:256|384|512)-[A-Za-z0-9+/=_-]+'$/.test(token)) {
       fail(CODE.CSP_SOURCE, 'invalid CSP hash source', 'hashes', hash);
     }
     directives['script-src'] = directives['script-src'] || [];
     directives['script-src'].push(token);
-    const noneIndex = directives['script-src'].indexOf("'none'");
+    const noneIndex = directives['script-src'].findIndex((value) => isCspKeyword(value, "'none'"));
     if (noneIndex !== -1) directives['script-src'].splice(noneIndex, 1);
   }
 
@@ -313,7 +345,7 @@ function normalizeCspPolicy(policy, options = {}) {
   const strictDynamic = strictDynamicOption === undefined ? hasCryptoSource : strictDynamicOption;
   if (strictDynamic) {
     directives['script-src'] = directives['script-src'] || [];
-    if (directives['script-src'].indexOf("'strict-dynamic'") === -1 && directives['script-src'].indexOf("'none'") === -1) {
+    if (directives['script-src'].indexOf("'strict-dynamic'") === -1 && !hasCspKeyword(directives['script-src'], "'none'")) {
       directives['script-src'].push("'strict-dynamic'");
     }
   }
@@ -369,7 +401,45 @@ function findCsp(directives, id, severity, directive, message, recommendation) {
 
 /** A bare scheme source such as https: or data: allows every host on that scheme. */
 function isSchemeSource(value) {
-  return /^[a-z][a-z0-9+.-]*:$/.test(value);
+  return /^[a-z][a-z0-9+.-]*:$/i.test(value);
+}
+
+function isCspKeyword(value, keyword) {
+  return typeof value === 'string' && asciiLowerCase(value) === keyword;
+}
+
+function hasCspKeyword(values, keyword) {
+  return values.some((value) => isCspKeyword(value, keyword));
+}
+
+function isNonceSource(value) {
+  if (typeof value !== 'string' || value.length < 9 || value.charAt(0) !== "'" || value.charAt(value.length - 1) !== "'") return false;
+  if (asciiLowerCase(value.slice(0, 7)) !== "'nonce-") return false;
+  return /^[A-Za-z0-9+/_-]+={0,2}$/.test(value.slice(7, -1));
+}
+
+function isStrongHashSource(value) {
+  if (typeof value !== 'string' || value.length < 10 || value.charAt(value.length - 1) !== "'") return false;
+  for (const algorithm of ['sha256', 'sha384', 'sha512']) {
+    const prefix = "'" + algorithm + '-';
+    if (asciiLowerCase(value.slice(0, prefix.length)) !== prefix) continue;
+    const payload = value.slice(prefix.length, -1);
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(payload)) return false;
+    return decodedCspBase64Length(payload) === CSP_HASH_DIGEST_BYTES[algorithm];
+  }
+  return false;
+}
+
+function isInlineMitigation(value) {
+  return isNonceSource(value) || isStrongHashSource(value) || isCspKeyword(value, "'strict-dynamic'");
+}
+
+function isDataScheme(value) {
+  return typeof value === 'string' && asciiLowerCase(value) === 'data:';
+}
+
+function hasCspDirective(directives, name) {
+  return Object.prototype.hasOwnProperty.call(directives, name);
 }
 
 function isBroadCspSource(value) {
@@ -377,15 +447,30 @@ function isBroadCspSource(value) {
 }
 
 function normalizeAuditValues(value) {
-  if (Array.isArray(value)) return value.filter((item) => typeof item === 'string');
-  if (typeof value === 'string') return value.split(/\s+/).filter(Boolean);
-  return [];
+  const output = [];
+  const collect = (item) => {
+    if (typeof item !== 'string') return true;
+    if (!CSP_ASCII_ONLY_RE.test(item)) return false;
+    for (const token of splitCspAsciiWhitespace(item)) {
+      output.push(token);
+    }
+    return true;
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!collect(item)) return null;
+    }
+    return output;
+  }
+  if (typeof value === 'string') return collect(value) ? output : null;
+  return output;
 }
 
 function auditCsp(input, options = {}) {
   const isPolicyObject = input && typeof input === 'object' && !Array.isArray(input) && !(input instanceof String);
   const buildOptionKeys = ['preset', 'nonces', 'hashes', 'strictDynamic', 'reportOnly'];
   const needsBuild = isPolicyObject && Object.keys(input).some((key) => buildOptionKeys.indexOf(key) !== -1);
+  const usePolicyObjectSemantics = isPolicyObject && !needsBuild;
   const directives = needsBuild
     ? parseCsp(buildCsp(input, options))
     : (isPolicyObject
@@ -393,70 +478,125 @@ function auditCsp(input, options = {}) {
         : parseCsp(typeof input === 'string' ? input : buildCsp(input === undefined ? {} : input, options)));
   const normalized = {};
   for (const key of Object.keys(directives)) {
-    const name = key.toLowerCase();
+    if (!CSP_ASCII_ONLY_RE.test(key)) continue;
+    const name = asciiLowerCase(key);
+    if (usePolicyObjectSemantics && directives[key] === false) {
+      delete normalized[name];
+      continue;
+    }
+    if (usePolicyObjectSemantics && CSP_BOOLEAN.has(name) && (directives[key] === true || directives[key] === '' || directives[key] === 'true')) {
+      normalized[name] = [];
+      continue;
+    }
     const values = normalizeAuditValues(directives[key]);
-    normalized[name] = normalized[name] ? normalized[name].concat(values) : values;
+    if (usePolicyObjectSemantics) {
+      if (values === null || (!CSP_BOOLEAN.has(name) && values.length === 0)) {
+        delete normalized[name];
+        continue;
+      }
+      normalized[name] = values;
+      continue;
+    }
+    if (values === null) continue;
+    if (!hasCspDirective(normalized, name)) normalized[name] = values;
   }
 
-  const script = cspValues(normalized, 'script-src').concat(cspValues(normalized, 'script-src-elem'));
   const fallback = cspValues(normalized, 'default-src');
-  const effectiveScript = script.length > 0 ? script : fallback;
+  const scriptSrc = cspValues(normalized, 'script-src');
+  const scriptElem = cspValues(normalized, 'script-src-elem');
   const scriptAttr = cspValues(normalized, 'script-src-attr');
+  const hasDefaultSrc = hasCspDirective(normalized, 'default-src');
+  const hasScriptSrc = hasCspDirective(normalized, 'script-src');
+  const hasScriptElem = hasCspDirective(normalized, 'script-src-elem');
+  const hasScriptAttr = hasCspDirective(normalized, 'script-src-attr');
+  const hasEffectiveScript = hasScriptSrc || hasDefaultSrc;
+  const effectiveScript = hasScriptSrc ? scriptSrc : fallback;
+  const effectiveScriptElem = hasScriptElem ? scriptElem : effectiveScript;
+  const effectiveScriptAttr = hasScriptAttr ? scriptAttr : effectiveScript;
+  const effectiveAnyScript = Array.from(new Set(effectiveScript.concat(effectiveScriptElem, effectiveScriptAttr)));
   const findings = [];
 
-  if (cspValues(normalized, 'default-src').length === 0) {
+  if (!hasDefaultSrc) {
     findings.push(findCsp(normalized, 'MISSING_DEFAULT_SRC', 'warning', 'default-src', 'No default-src fallback is defined.', "Add default-src 'none' to deny unlisted resource types."));
   }
   const objectSrc = cspValues(normalized, 'object-src');
-  if (objectSrc.length === 0 || objectSrc[0] !== "'none'" || objectSrc.length > 1) {
+  const hasObjectSrc = hasCspDirective(normalized, 'object-src');
+  if (!hasObjectSrc || (objectSrc.length > 0 && (!isCspKeyword(objectSrc[0], "'none'") || objectSrc.length > 1))) {
     findings.push(findCsp(normalized, 'MISSING_OBJECT_SRC_NONE', 'critical', 'object-src', "object-src is missing or not exactly 'none'.", "Set object-src 'none' to block plugin content."));
   }
   const baseUri = cspValues(normalized, 'base-uri');
-  if (baseUri.length === 0) {
+  const hasBaseUri = hasCspDirective(normalized, 'base-uri');
+  if (!hasBaseUri) {
     findings.push(findCsp(normalized, 'MISSING_BASE_URI', 'critical', 'base-uri', 'base-uri is missing, allowing base tag hijacking.', "Set base-uri 'none' or 'self'."));
   } else if (baseUri.some(isBroadCspSource)) {
     findings.push(findCsp(normalized, 'UNSAFE_BASE_URI', 'critical', 'base-uri', 'base-uri allows an unsafe source.', "Set base-uri 'none' or 'self'."));
   }
   const frameAncestors = cspValues(normalized, 'frame-ancestors');
-  if (frameAncestors.length === 0) {
+  const hasFrameAncestors = hasCspDirective(normalized, 'frame-ancestors');
+  if (!hasFrameAncestors) {
     findings.push(findCsp(normalized, 'MISSING_FRAME_ANCESTORS', 'critical', 'frame-ancestors', 'frame-ancestors is missing, allowing clickjacking.', "Set frame-ancestors 'none' or 'self'."));
   } else if (frameAncestors.some(isBroadCspSource)) {
     findings.push(findCsp(normalized, 'WILDCARD_FRAME_ANCESTORS', 'critical', 'frame-ancestors', 'frame-ancestors allows any embedding page.', "Set frame-ancestors 'none' or 'self'."));
   }
-  if (effectiveScript.length === 0) {
+  if (!hasEffectiveScript) {
     findings.push(findCsp(normalized, 'MISSING_SCRIPT_SRC', 'critical', 'script-src', 'No script source policy is defined.', "Set script-src to a nonce or hash policy."));
   }
-  if (effectiveScript.indexOf("'unsafe-eval'") !== -1 || fallback.indexOf("'unsafe-eval'") !== -1) {
+  if (hasCspKeyword(effectiveScript, "'unsafe-eval'") || hasCspKeyword(effectiveScript, "'wasm-unsafe-eval'")) {
     findings.push(findCsp(normalized, 'UNSAFE_EVAL', 'critical', 'script-src', "'unsafe-eval' permits eval() and string-to-code execution.", 'Remove unsafe-eval and refactor code that needs it.'));
   }
-  const hasCryptoSource = effectiveScript.some((v) => v.indexOf("'nonce-") === 0 || /^'(sha256|sha384|sha512)-/.test(v));
-  if (effectiveScript.indexOf("'unsafe-inline'") !== -1 || fallback.indexOf("'unsafe-inline'") !== -1) {
-    findings.push(findCsp(normalized, 'UNSAFE_INLINE', hasCryptoSource ? 'warning' : 'critical', 'script-src', "'unsafe-inline' permits inline script execution.", 'Use a nonce or hash instead of unsafe-inline.'));
+  const inlineSurfaces = [
+    {
+      values: effectiveScriptElem,
+      directive: hasScriptElem ? 'script-src-elem' : (hasScriptSrc ? 'script-src' : 'default-src')
+    },
+    {
+      values: effectiveScriptAttr,
+      directive: hasScriptAttr ? 'script-src-attr' : (hasScriptSrc ? 'script-src' : 'default-src')
+    }
+  ];
+  let inlineSeverity = null;
+  let inlineDirective = 'script-src';
+  for (const surface of inlineSurfaces) {
+    if (!hasCspKeyword(surface.values, "'unsafe-inline'")) continue;
+    const mitigated = surface.values.some(isInlineMitigation);
+    const severity = mitigated ? 'warning' : 'critical';
+    if (inlineSeverity !== 'critical') {
+      inlineSeverity = severity;
+      inlineDirective = surface.directive;
+    }
   }
-  if (effectiveScript.indexOf('*') !== -1 || (fallback.indexOf('*') !== -1 && script.length === 0)) {
+  if (inlineSeverity !== null) {
+    findings.push(findCsp(normalized, 'UNSAFE_INLINE', inlineSeverity, inlineDirective, "'unsafe-inline' permits inline script execution.", 'Use a nonce or hash instead of unsafe-inline.'));
+  }
+  if (effectiveAnyScript.indexOf('*') !== -1) {
     findings.push(findCsp(normalized, 'WILDCARD_SCRIPT_SRC', 'critical', 'script-src', 'Wildcard script source allows scripts from any host.', 'Use an explicit allowlist, nonce or hash policy.'));
   }
-  if (effectiveScript.some((v) => v !== 'data:' && isSchemeSource(v))) {
+  if (effectiveAnyScript.some((v) => !isDataScheme(v) && isSchemeSource(v))) {
     findings.push(findCsp(normalized, 'SCHEME_WILDCARD_SCRIPT_SRC', 'critical', 'script-src', 'A bare scheme source allows scripts from any host on that scheme.', 'Use an explicit allowlist, nonce or hash policy.'));
   }
-  if (scriptAttr.some((v) => v === "'unsafe-inline'" || isBroadCspSource(v))) {
-    findings.push(findCsp(normalized, 'UNSAFE_SCRIPT_SRC_ATTR', 'critical', 'script-src-attr', 'script-src-attr permits inline event handlers or any host.', "Set script-src-attr 'none' and bind events with addEventListener."));
+  const attrHasUnsafeInline = hasCspKeyword(effectiveScriptAttr, "'unsafe-inline'");
+  const attrHasBroadSource = effectiveScriptAttr.some(isBroadCspSource);
+  if (attrHasUnsafeInline || attrHasBroadSource) {
+    const attrInlineMitigated = effectiveScriptAttr.some(isInlineMitigation);
+    const attrSeverity = attrHasBroadSource || !attrInlineMitigated ? 'critical' : 'warning';
+    findings.push(findCsp(normalized, 'UNSAFE_SCRIPT_SRC_ATTR', attrSeverity, 'script-src-attr', 'script-src-attr permits inline event handlers or any host.', "Set script-src-attr 'none' and bind events with addEventListener."));
   }
-  if (effectiveScript.indexOf('data:') !== -1 || fallback.indexOf('data:') !== -1) {
+  if (effectiveAnyScript.some(isDataScheme)) {
     findings.push(findCsp(normalized, 'DATA_URI_SCRIPT', 'critical', 'script-src', 'data: URLs can execute script.', 'Remove data: from script sources.'));
   }
-  if (effectiveScript.some((v) => /^'sha1-/.test(v))) {
+  if (effectiveAnyScript.some((v) => /^'sha1-/i.test(v))) {
     findings.push(findCsp(normalized, 'WEAK_HASH_ALGORITHM', 'warning', 'script-src', 'SHA-1 hashes are collision prone.', 'Use sha256, sha384 or sha512 hashes.'));
   }
-  if (effectiveScript.indexOf("'unsafe-hashes'") !== -1) {
+  if (hasCspKeyword(effectiveAnyScript, "'unsafe-hashes'")) {
     findings.push(findCsp(normalized, 'UNSAFE_HASHES', 'warning', 'script-src', "'unsafe-hashes' re-enables inline event handler hashes.", 'Avoid inline handlers entirely.'));
   }
   const allSources = Object.keys(normalized).reduce((acc, key) => acc.concat(normalized[key]), []);
-  if (allSources.some((v) => v === 'http:' || v.indexOf('http://') === 0)) {
+  if (allSources.some((v) => typeof v === 'string' && (v.toLowerCase() === 'http:' || v.toLowerCase().indexOf('http://') === 0))) {
     findings.push(findCsp(normalized, 'INSECURE_SCHEME', 'warning', 'policy', 'A plain HTTP source is present.', 'Use https: sources or upgrade-insecure-requests.'));
   }
   const formAction = cspValues(normalized, 'form-action');
-  if (formAction.length === 0 || formAction.some(isBroadCspSource)) {
+  const hasFormAction = hasCspDirective(normalized, 'form-action');
+  if (!hasFormAction || formAction.some(isBroadCspSource)) {
     findings.push(findCsp(normalized, 'WEAK_FORM_ACTION', 'warning', 'form-action', 'form-action is missing or allows any target.', "Set form-action 'self'."));
   }
 

@@ -111,10 +111,10 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.match(buildCsp({}, { hashes: { algorithm: 'sha256', value: 'YWJjZA-_' } }), /'sha256-YWJjZA-_'/);
   });
 
-  test(label + ': parseCsp handles repeated directives and casing', () => {
+  test(label + ': parseCsp keeps only the first repeated directive and normalizes casing', () => {
     const parsed = parseCsp("Default-Src 'self'; IMG-SRC data: https://a.example; img-src blob:");
     assert.deepEqual(parsed['default-src'], ["'self'"]);
-    assert.deepEqual(parsed['img-src'], ['data:', 'https://a.example', 'blob:']);
+    assert.deepEqual(parsed['img-src'], ['data:', 'https://a.example']);
   });
 
   test(label + ': parseCsp rejects injection', () => {
@@ -142,6 +142,14 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
   test(label + ': auditCsp flags wildcard script-src', () => {
     const result = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src *");
     assert.ok(result.findings.some((f) => f.id === 'WILDCARD_SCRIPT_SRC'));
+  });
+
+  test(label + ': auditCsp does not let script-src-elem hide a default-src wildcard', () => {
+    const result = auditCsp("default-src *; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src-elem 'self'");
+    assert.equal(result.ok, false);
+    assert.ok(result.findings.some((f) => f.id === 'WILDCARD_SCRIPT_SRC' && f.severity === 'critical'));
+    const explicit = auditCsp("default-src *; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-elem 'self'; script-src-attr 'self'");
+    assert.equal(explicit.findings.some((f) => f.id === 'WILDCARD_SCRIPT_SRC'), false);
   });
 
   test(label + ': auditCsp flags missing object-src none', () => {
@@ -173,6 +181,107 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.equal(finding.severity, 'warning');
   });
 
+  test(label + ': auditCsp does not union inline mitigations across script surfaces', () => {
+    const base = "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    const elemOpen = auditCsp(base + "; script-src-elem 'unsafe-inline'; script-src-attr 'nonce-abc'");
+    const elemFinding = elemOpen.findings.find((f) => f.id === 'UNSAFE_INLINE');
+    assert.equal(elemFinding.severity, 'critical');
+    assert.equal(elemOpen.ok, false);
+    const attrOpen = auditCsp(base + "; script-src-elem 'nonce-abc'; script-src-attr 'unsafe-inline'");
+    const attrFinding = attrOpen.findings.find((f) => f.id === 'UNSAFE_INLINE');
+    assert.equal(attrFinding.severity, 'critical');
+    assert.equal(attrOpen.ok, false);
+    const sameSurface = auditCsp(base + "; script-src-elem 'nonce-abc' 'unsafe-inline'; script-src-attr 'nonce-abc'");
+    assert.equal(sameSurface.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'warning');
+  });
+
+  test(label + ': auditCsp ignores a nonce in a duplicate directive occurrence', () => {
+    const result = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'unsafe-inline'; script-src 'nonce-abcdefgh1234'");
+    assert.deepEqual(result.directives['script-src'], ["'unsafe-inline'"]);
+    const finding = result.findings.find((f) => f.id === 'UNSAFE_INLINE');
+    assert.equal(finding.severity, 'critical');
+    assert.equal(result.ok, false);
+  });
+
+  test(label + ': auditCsp matches unsafe keywords case-insensitively', () => {
+    const result = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'UNSAFE-INLINE' 'UNSAFE-EVAL'");
+    assert.ok(result.findings.some((f) => f.id === 'UNSAFE_INLINE' && f.severity === 'critical'));
+    assert.ok(result.findings.some((f) => f.id === 'UNSAFE_EVAL' && f.severity === 'critical'));
+    const strictDynamic = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'UNSAFE-INLINE' 'STRICT-DYNAMIC'");
+    assert.equal(strictDynamic.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'warning');
+  });
+
+  test(label + ': auditCsp does not treat malformed nonce or hash prefixes as inline mitigations', () => {
+    const base = "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src ";
+    for (const malformed of ["'nonce-'", "'nonce-abc", "'sha256-'", "'sha384-abc"]) {
+      const result = auditCsp(base + malformed + " 'unsafe-inline'");
+      const finding = result.findings.find((f) => f.id === 'UNSAFE_INLINE');
+      assert.equal(finding.severity, 'critical', malformed);
+    }
+  });
+
+  test(label + ': auditCsp keeps unsafe-hashes from suppressing unsafe-inline', () => {
+    const result = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'unsafe-inline' 'unsafe-hashes'");
+    assert.equal(result.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'critical');
+    assert.ok(result.findings.some((f) => f.id === 'UNSAFE_HASHES'));
+  });
+
+  test(label + ': auditCsp treats a present empty script-src as blocking fallback', () => {
+    const result = auditCsp("default-src 'unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src;");
+    assert.equal(result.findings.some((f) => f.id === 'UNSAFE_EVAL'), false);
+  });
+
+  test(label + ': auditCsp treats an empty effective script directive as present', () => {
+    const emptyScript = auditCsp("default-src 'none'; script-src ; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    assert.equal(emptyScript.ok, true);
+    assert.equal(emptyScript.findings.some((f) => f.id === 'MISSING_SCRIPT_SRC'), false);
+
+    const emptyDefault = auditCsp("default-src ; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    assert.equal(emptyDefault.ok, true);
+    assert.equal(emptyDefault.findings.some((f) => f.id === 'MISSING_DEFAULT_SRC'), false);
+    assert.equal(emptyDefault.findings.some((f) => f.id === 'MISSING_SCRIPT_SRC'), false);
+
+    const missing = auditCsp("object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    assert.equal(missing.ok, false);
+    assert.ok(missing.findings.some((f) => f.id === 'MISSING_SCRIPT_SRC' && f.severity === 'critical'));
+  });
+
+  test(label + ': auditCsp treats explicitly empty deny directives as present', () => {
+    const result = auditCsp("default-src ; script-src ; object-src ; base-uri ; frame-ancestors ; form-action ");
+    assert.deepEqual(result.directives['default-src'], []);
+    assert.deepEqual(result.directives['script-src'], []);
+    assert.deepEqual(result.directives['object-src'], []);
+    assert.deepEqual(result.directives['base-uri'], []);
+    assert.deepEqual(result.directives['frame-ancestors'], []);
+    assert.deepEqual(result.directives['form-action'], []);
+    assert.deepEqual(result.findings, []);
+    assert.equal(result.ok, true);
+  });
+
+  test(label + ': auditCsp aligns mitigated script-src-attr inline severity', () => {
+    const result = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src-attr 'unsafe-inline' 'nonce-abcdefgh1234'");
+    const finding = result.findings.find((f) => f.id === 'UNSAFE_SCRIPT_SRC_ATTR');
+    assert.equal(finding.severity, 'warning');
+    assert.equal(result.findings.some((f) => f.id === 'UNSAFE_SCRIPT_SRC_ATTR' && f.severity === 'critical'), false);
+  });
+
+  test(label + ': auditCsp matches bare scheme tokens case-insensitively', () => {
+    const result = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src HTTPS:");
+    assert.ok(result.findings.some((f) => f.id === 'SCHEME_WILDCARD_SCRIPT_SRC' && f.severity === 'critical'));
+  });
+
+  test(label + ': auditCsp evaluates eval permission through script-src fallback only', () => {
+    const base = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src-elem 'self'; script-src-attr 'self'";
+    for (const token of ["'unsafe-eval'", "'wasm-unsafe-eval'"]) {
+      const fallback = auditCsp('default-src ' + token + '; ' + base);
+      assert.ok(fallback.findings.some((f) => f.id === 'UNSAFE_EVAL' && f.severity === 'critical'), token + ' fallback');
+    }
+    const strictScript = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-elem 'unsafe-eval'; script-src-attr 'wasm-unsafe-eval'");
+    assert.equal(strictScript.findings.some((f) => f.id === 'UNSAFE_EVAL'), false);
+    const openScript = auditCsp("default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'wasm-unsafe-eval'; script-src-elem 'self'; script-src-attr 'self'");
+    assert.ok(openScript.findings.some((f) => f.id === 'UNSAFE_EVAL' && f.severity === 'critical'));
+  });
+
   test(label + ': auditCsp audits an object policy', () => {
     const result = auditCsp(buildCsp({ preset: 'strict' }, { nonces: 'abcdefgh1234' }));
     assert.equal(result.ok, true);
@@ -183,6 +292,8 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     const bool = auditCsp({ ...base, 'default-src': "'none'", 'script-src': "'self'", 'upgrade-insecure-requests': true });
     assert.equal(bool.ok, true);
     assert.deepEqual(bool.directives['upgrade-insecure-requests'], []);
+    const stringTrue = auditCsp({ ...base, 'default-src': "'none'", 'script-src': "'self'", 'upgrade-insecure-requests': 'true' });
+    assert.deepEqual(stringTrue.directives['upgrade-insecure-requests'], []);
     const stringValue = auditCsp({ ...base, 'default-src': "'none'", 'script-src': "'self' 'unsafe-eval'" });
     assert.ok(stringValue.findings.some((f) => f.id === 'UNSAFE_EVAL'));
   });
@@ -219,6 +330,129 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     }
     assert.equal(generateNonce(8).length, 11);
     assert.equal(generateNonce(32).length, 43);
+  });
+
+  test(label + ': auditCsp ignores non-ASCII directives instead of blocking fallback', () => {
+    const suffix = "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    for (const directive of ["script-src 'self'\u00e9", "script-src\u00a0'self'"]) {
+      const result = auditCsp("default-src 'unsafe-eval'; " + directive + suffix);
+      assert.equal(result.directives['script-src'], undefined, directive);
+      assert.ok(result.findings.some((f) => f.id === 'UNSAFE_EVAL' && f.severity === 'critical'), directive);
+    }
+  });
+
+  test(label + ': auditCsp does not treat undecodable or wrong-length hashes as inline mitigations', () => {
+    const base = "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src ";
+    const validSha256 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+    for (const token of ["'sha256-a'", "'sha256-YQ=='", "'sha256-" + validSha256.slice(0, -2) + "='"]) {
+      const result = auditCsp(base + token + " 'unsafe-inline'");
+      const finding = result.findings.find((f) => f.id === 'UNSAFE_INLINE');
+      assert.equal(finding.severity, 'critical', token);
+    }
+  });
+
+  test(label + ': auditCsp matches nonce and hash prefixes with ASCII case-insensitivity', () => {
+    const base = "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src ";
+    const validSha256 = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ=';
+    const validSha256Url = '-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_s=';
+    for (const token of ["'NONCE-abcdefgh'", "'SHA256-" + validSha256 + "'", "'sha256-" + validSha256Url + "'"]) {
+      const result = auditCsp(base + token + " 'unsafe-inline'");
+      const finding = result.findings.find((f) => f.id === 'UNSAFE_INLINE');
+      assert.equal(finding.severity, 'warning', token);
+    }
+  });
+
+  test(label + ': auditCsp object policy ignores non-ASCII content instead of blocking fallback', () => {
+    const result = auditCsp({
+      'default-src': ["'unsafe-eval'"],
+      'object-src': ["'none'"],
+      'base-uri': ["'none'"],
+      'frame-ancestors': ["'none'"],
+      'form-action': ["'self'"],
+      'script-src': ["'self'\u00e9"]
+    });
+    assert.equal(result.directives['script-src'], undefined);
+    assert.ok(result.findings.some((f) => f.id === 'UNSAFE_EVAL' && f.severity === 'critical'));
+  });
+
+  test(label + ': auditCsp object policy splits array entries on ASCII whitespace', () => {
+    const result = auditCsp({
+      'default-src': ["'none'"],
+      'object-src': ["'none'"],
+      'base-uri': ["'none'"],
+      'frame-ancestors': ["'none'"],
+      'form-action': ["'self'"],
+      'script-src': ["'self' 'unsafe-eval'"]
+    });
+    assert.deepEqual(result.directives['script-src'], ["'self'", "'unsafe-eval'"]);
+    assert.ok(result.findings.some((f) => f.id === 'UNSAFE_EVAL' && f.severity === 'critical'));
+  });
+
+  test(label + ": buildCsp rejects uppercase NONE combined with other sources", () => {
+    throwsCode(() => buildCsp({ 'script-src': ["'NONE'", "'self'"] }), CODE.CSP_SOURCE);
+  });
+
+  test(label + ': buildCsp assembles uppercase NONE as none when crypto sources are added', () => {
+    const header = buildCsp({ 'script-src': ["'NONE'"] }, { nonces: 'abcdefgh1234' });
+    assert.equal(header.includes("'NONE'"), false);
+    assert.equal(header.includes("'nonce-abcdefgh1234'"), true);
+  });
+
+  test(label + ': buildCsp accepts uppercase hash prefixes and preserves payload case', () => {
+    for (const hash of [
+      { algorithm: 'SHA256', value: 'AbCdEfGh-_' },
+      "'SHA256-AbCdEfGh-_'"
+    ]) {
+      const header = buildCsp({}, { hashes: hash });
+      assert.equal(header.includes("'SHA256-AbCdEfGh-_'"), true);
+    }
+  });
+
+  test(label + ': auditCsp plain object false and empty child directives cannot mask script-src fallback', () => {
+    const policy = {
+      'script-src': ["'unsafe-inline'"],
+      'script-src-elem': false,
+      'script-src-attr': []
+    };
+    const result = auditCsp(policy);
+    const built = auditCsp(buildCsp(policy));
+    assert.equal(result.ok, false);
+    assert.equal(result.directives['script-src-elem'], undefined);
+    assert.equal(result.directives['script-src-attr'], undefined);
+    assert.deepEqual(result.directives, built.directives);
+    assert.equal(result.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'critical');
+  });
+
+  test(label + ': auditCsp plain object case aliases use builder last-wins replacement', () => {
+    const policy = {
+      'script-src': ["'none'"],
+      'Script-Src': ["'unsafe-inline'"]
+    };
+    const result = auditCsp(policy);
+    const built = auditCsp(buildCsp(policy));
+    assert.deepEqual(result.directives['script-src'], ["'unsafe-inline'"]);
+    assert.deepEqual(result.directives, built.directives);
+    assert.equal(result.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'critical');
+  });
+
+  test(label + ': auditCsp serialized empty child directives still suppress script-src fallback', () => {
+    const result = auditCsp("script-src 'unsafe-inline'; script-src-elem ; script-src-attr ");
+    assert.deepEqual(result.directives['script-src-elem'], []);
+    assert.deepEqual(result.directives['script-src-attr'], []);
+    assert.equal(result.findings.some((f) => f.id === 'UNSAFE_INLINE'), false);
+  });
+
+  test(label + ': auditCsp plain object long source string stays iterative', () => {
+    const tokens = new Array(150000).fill('https://a.example');
+    tokens[tokens.length - 1] = "'unsafe-inline'";
+    const result = auditCsp({ 'script-src': [tokens.join(' ')] });
+    assert.equal(result.directives['script-src'].length, 150000);
+    assert.equal(result.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'critical');
+  });
+
+  test(label + ': auditCsp recognizes object-src NONE with ASCII case-insensitivity', () => {
+    const result = auditCsp("default-src 'none'; object-src 'NONE'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'none'");
+    assert.equal(result.findings.some((f) => f.id === 'MISSING_OBJECT_SRC_NONE'), false);
   });
 }
 
