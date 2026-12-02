@@ -136,8 +136,16 @@ const CSP_ASCII_ONLY_RE = /^[\x00-\x7F]*$/;
 const CSP_BASE64_DATA_RE = /^[A-Za-z0-9+/_-]+$/;
 const CSP_HASH_DIGEST_BYTES = { sha256: 32, sha384: 48, sha512: 64 };
 
+function isCspAsciiWhitespace(character) {
+  return character === '\t' || character === '\n' || character === '\f' || character === '\r' || character === ' ';
+}
+
 function trimCspAsciiWhitespace(value) {
-  return value.replace(/^[\t\n\f\r ]+/, '').replace(/[\t\n\f\r ]+$/, '');
+  let start = 0;
+  let end = value.length;
+  while (start < end && isCspAsciiWhitespace(value[start])) start += 1;
+  while (end > start && isCspAsciiWhitespace(value[end - 1])) end -= 1;
+  return value.slice(start, end);
 }
 
 function splitCspAsciiWhitespace(value) {

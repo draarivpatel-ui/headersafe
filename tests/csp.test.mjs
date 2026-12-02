@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { APIs, esm, throwsCode, STRICT_CSP } from './helpers.mjs';
 
@@ -463,4 +464,13 @@ test('CSP audit detects all required unsafe families', () => {
   for (const id of ['UNSAFE_INLINE', 'UNSAFE_EVAL', 'WILDCARD_SCRIPT_SRC', 'MISSING_OBJECT_SRC_NONE', 'MISSING_BASE_URI', 'MISSING_FRAME_ANCESTORS']) {
     assert.ok(ids.includes(id), 'missing finding ' + id);
   }
+});
+
+test('CSP parsing handles a long internal whitespace run quickly', () => {
+  const header = 'default-src' + ' '.repeat(50000) + "'self'";
+  const started = performance.now();
+  const parsed = esm.parseCsp(header);
+  const elapsed = performance.now() - started;
+  assert.deepEqual(parsed['default-src'], ["'self'"]);
+  assert.ok(elapsed < 1000, `parse took ${elapsed.toFixed(0)} ms`);
 });
