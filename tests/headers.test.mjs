@@ -164,6 +164,15 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
   test(label + ': fromFetchHeaders rejects non-Headers input', () => {
     throwsCode(() => fromFetchHeaders({}), CODE.INVALID_INPUT);
   });
+
+  test(label + ': csp accepts a list of policies like buildCsp', () => {
+    const list = [{ 'default-src': ["'self'"] }, 'img-src data:'];
+    assert.equal(buildSecurityHeaders({ csp: list })['Content-Security-Policy'], "default-src 'self'; img-src data:");
+  });
+
+  test(label + ': a plain record keeps one Vary entry whatever its case', () => {
+    assert.deepEqual(applyHeaderRecord({ vary: 'Accept-Encoding' }, { Vary: 'Origin' }), { vary: 'Accept-Encoding, Origin' });
+  });
 }
 
 test('bundle CSP audit is clean by default', () => {

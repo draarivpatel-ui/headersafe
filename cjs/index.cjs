@@ -1257,7 +1257,7 @@ function buildSecurityHeaders(options = {}) {
   const csp = options.csp === undefined ? { preset: 'strict' } : options.csp;
   if (csp !== false && csp !== null) {
     let built;
-    if (typeof csp === 'string') {
+    if (typeof csp === 'string' || Array.isArray(csp)) {
       built = buildCsp(csp);
     } else if (csp.policy !== undefined) {
       built = buildCsp(csp.policy, csp);
@@ -1323,7 +1323,8 @@ function applyHeaderRecord(target, record, options = {}) {
   if (target && typeof target === 'object') {
     for (const name of entries) {
       if (name.toLowerCase() === 'vary') {
-        target[name] = mergeVary(target[name], record[name]);
+        const existing = Object.keys(target).find((key) => key.toLowerCase() === 'vary') || name;
+        target[existing] = mergeVary(target[existing], record[name]);
       } else {
         target[name] = record[name];
       }
@@ -1397,6 +1398,8 @@ function wrapFetchResponse(response, headers) {
   if (!response || typeof response.headers === 'undefined' || typeof response.arrayBuffer !== 'function') {
     return response;
   }
+  // new Response() refuses these: a protocol switch (WebSocket) or Response.error().
+  if (response.status < 200 || response.status > 599) return response;
   const merged = seedFetchHeaders(response.headers);
   applyHeaderRecord(merged, headers, { strict: true });
   const init = {
