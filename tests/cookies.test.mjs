@@ -150,4 +150,24 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
   test(label + ': auditSetCookie rejects injected cookies', () => {
     throwsCode(() => auditSetCookie('sid=abc\r\nX-Evil: 1'), CODE.CRLF);
   });
+
+  test(label + ': reserved prefixes are matched without case, as browsers do', () => {
+    throwsCode(() => serializeSafeCookie('__host-sid', 'abc', { path: '/app' }), CODE.COOKIE_PREFIX);
+    throwsCode(() => serializeSafeCookie('__HOST-sid', 'abc', { domain: 'example.com' }), CODE.COOKIE_PREFIX);
+    throwsCode(() => serializeSafeCookie('__secure-sid', 'abc', { secure: false }), CODE.COOKIE_PREFIX);
+    const audit = auditSetCookie('__host-sid=abc; Path=/app; Secure; HttpOnly; SameSite=Lax');
+    assert.equal(audit.prefix, '__Host-');
+    assert.deepEqual(audit.findings.map((f) => f.id), ['__HOST_PATH_NOT_ROOT']);
+  });
+
+  test(label + ': a date string is written in the form cookies use', () => {
+    assert.match(serializeSafeCookie('sid', 'abc', { expires: '2030-01-01T00:00:00.000Z' }), /; Expires=Tue, 01 Jan 2030 00:00:00 GMT;/);
+  });
+
+  test(label + ': auditSetCookie accepts quoted values and valued flags', () => {
+    assert.deepEqual(auditSetCookie('sid="abc"; Path=/; Secure=true; HttpOnly=; SameSite=Lax').findings, []);
+    for (const value of ['"', '"a', 'a"b', '"a"b"']) {
+      assert.deepEqual(auditSetCookie('sid=' + value + '; Secure; HttpOnly; SameSite=Lax').findings.map((f) => f.id), ['INVALID_VALUE'], value);
+    }
+  });
 }

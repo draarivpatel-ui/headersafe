@@ -934,6 +934,13 @@ function assertCookieValue(value) {
   return value;
 }
 
+/** Browsers compare the reserved prefixes without case. */
+function cookiePrefix(name) {
+  const lower = name.toLowerCase();
+  if (lower.startsWith('__host-')) return '__Host-';
+  return lower.startsWith('__secure-') ? '__Secure-' : null;
+}
+
 function assertCookiePath(path) {
   if (typeof path !== 'string' || path.length === 0 || path[0] !== '/') {
     fail(CODE.COOKIE_ATTRIBUTE, 'cookie Path must start with /', 'path', path);
@@ -985,12 +992,13 @@ export function serializeSafeCookie(name, value, options = {}) {
   const path = options.path === undefined ? '/' : assertCookiePath(options.path);
   const domain = options.domain === undefined ? undefined : assertCookieDomain(options.domain);
 
-  if (name.startsWith('__Host-')) {
+  const prefix = cookiePrefix(name);
+  if (prefix === '__Host-') {
     if (!secure) fail(CODE.COOKIE_PREFIX, '__Host- cookies require Secure', 'name', name);
     if (path !== '/') fail(CODE.COOKIE_PREFIX, '__Host- cookies require Path=/', 'path', path);
     if (domain !== undefined) fail(CODE.COOKIE_PREFIX, '__Host- cookies must not set Domain', 'domain', domain);
   }
-  if (name.startsWith('__Secure-') && !secure) {
+  if (prefix === '__Secure-' && !secure) {
     fail(CODE.COOKIE_PREFIX, '__Secure- cookies require Secure', 'name', name);
   }
   if (options.partitioned === true && !secure) {
@@ -1014,10 +1022,12 @@ export function serializeSafeCookie(name, value, options = {}) {
       }
       expires = options.expires.toUTCString();
     } else {
-      expires = assertSafeHeaderValue(options.expires, 'expires', { forbidSemicolon: true });
-      if (Number.isNaN(new Date(expires).getTime())) {
+      const date = new Date(assertSafeHeaderValue(options.expires, 'expires', { forbidSemicolon: true }));
+      if (Number.isNaN(date.getTime())) {
         fail(CODE.COOKIE_ATTRIBUTE, 'Expires must be a valid date', 'expires', options.expires);
       }
+      // Cookies need the HTTP date form, browsers skip other forms such as ISO 8601.
+      expires = date.toUTCString();
     }
     parts.push('Expires=' + expires);
   }
@@ -1067,26 +1077,30 @@ export function auditSetCookie(header) {
   if (!TOKEN_RE.test(parsed.name)) {
     add('INVALID_NAME', 'critical', 'Cookie name is not a valid token.', 'Use an ASCII token without separators or control characters.');
   }
-  if (!COOKIE_OCTET_RE.test(parsed.value)) {
+  const quoted = parsed.value.length > 1 && parsed.value.startsWith('"') && parsed.value.endsWith('"');
+  if (!COOKIE_OCTET_RE.test(quoted ? parsed.value.slice(1, -1) : parsed.value)) {
     add('INVALID_VALUE', 'critical', 'Cookie value contains unsafe characters.', 'Percent encode the value before serialization.');
   }
-  if (parsed.attributes.secure !== true) {
+  // Secure and HttpOnly count by name, browsers ignore any value after them.
+  const secure = parsed.attributes.secure !== undefined;
+  const prefix = cookiePrefix(parsed.name);
+  if (!secure) {
     add('MISSING_SECURE', 'critical', 'Secure attribute is missing.', 'Always set Secure on cookies sent over HTTPS.');
   }
-  if (parsed.attributes.httponly !== true) {
+  if (parsed.attributes.httponly === undefined) {
     add('MISSING_HTTPONLY', 'warning', 'HttpOnly attribute is missing.', 'Set HttpOnly to keep the cookie away from scripts.');
   }
   const sameSite = typeof parsed.attributes.samesite === 'string' ? parsed.attributes.samesite.toLowerCase() : undefined;
   if (sameSite === undefined) {
     add('MISSING_SAMESITE', 'warning', 'SameSite attribute is missing.', 'Set SameSite=Lax or SameSite=Strict.');
-  } else if (sameSite === 'none' && parsed.attributes.secure !== true) {
+  } else if (sameSite === 'none' && !secure) {
     add('SAMESITE_NONE_WITHOUT_SECURE', 'critical', 'SameSite=None requires Secure.', 'Add the Secure attribute or use SameSite=Lax.');
   } else if (sameSite !== 'lax' && sameSite !== 'strict' && sameSite !== 'none') {
     add('INVALID_SAMESITE', 'warning', 'SameSite value is not recognized.', 'Use Lax, Strict or None.');
   }
   const path = parsed.attributes.path;
-  if (parsed.name.startsWith('__Host-')) {
-    if (parsed.attributes.secure !== true) {
+  if (prefix === '__Host-') {
+    if (!secure) {
       add('__HOST_MISSING_SECURE', 'critical', '__Host- prefix requires Secure.', 'Add the Secure attribute.');
     }
     if (path !== '/') {
@@ -1096,7 +1110,7 @@ export function auditSetCookie(header) {
       add('__HOST_HAS_DOMAIN', 'critical', '__Host- prefix forbids Domain.', 'Remove the Domain attribute.');
     }
   }
-  if (parsed.name.startsWith('__Secure-') && parsed.attributes.secure !== true) {
+  if (prefix === '__Secure-' && !secure) {
     add('__SECURE_MISSING_SECURE', 'critical', '__Secure- prefix requires Secure.', 'Add the Secure attribute.');
   }
   if (parsed.attributes.domain !== undefined && typeof parsed.attributes.domain === 'string') {
@@ -1114,7 +1128,7 @@ export function auditSetCookie(header) {
     name: parsed.name,
     value: parsed.value,
     attributes: parsed.attributes,
-    prefix: parsed.name.startsWith('__Host-') ? '__Host-' : (parsed.name.startsWith('__Secure-') ? '__Secure-' : null),
+    prefix,
     ok: !findings.some((f) => f.severity === 'critical'),
     score,
     findings
