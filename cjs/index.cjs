@@ -205,6 +205,9 @@ const CSP_PRESETS = Object.freeze({
 
 function parseCspString(header, field = 'csp') {
   assertSafeHeaderValue(header, field);
+  if (header.indexOf(',') !== -1) {
+    fail(CODE.CSP_SOURCE, 'a comma separates two CSP policies, handle each policy on its own', field, header);
+  }
   const directives = {};
   for (const part of header.split(';')) {
     const trimmed = trimCspAsciiWhitespace(part);
@@ -308,6 +311,7 @@ function normalizeCspPolicy(policy, options = {}) {
     if (!CSP_NAME_RE.test(name)) {
       fail(CODE.CSP_DIRECTIVE, 'invalid CSP directive name', 'policy', key);
     }
+    if (source[key] === undefined || source[key] === null) continue;
     if (source[key] === false) {
       delete directives[name];
       continue;
@@ -389,8 +393,8 @@ function buildCsp(policy = {}, options = {}) {
       if (values !== false) parts.push(name);
       continue;
     }
-    if (!Array.isArray(values) || values.length === 0) continue;
-    parts.push(name + ' ' + values.join(' '));
+    // An empty list allows nothing, which CSP writes as the bare directive name.
+    parts.push([name].concat(values).join(' '));
   }
   return parts.join('; ');
 }
@@ -450,8 +454,25 @@ function hasCspDirective(directives, name) {
   return Object.prototype.hasOwnProperty.call(directives, name);
 }
 
+/** A host source whose whole host is a wildcard, such as * or https://*:443. */
+function isAnyHostSource(value) {
+  return /^(?:[a-z][a-z0-9+.-]*:\/\/)?\*(?::(?:\*|[0-9]+))?(?:\/.*)?$/i.test(value);
+}
+
 function isBroadCspSource(value) {
-  return value === '*' || isSchemeSource(value);
+  return isAnyHostSource(value) || isSchemeSource(value);
+}
+
+/** With 'strict-dynamic' browsers ignore host and scheme sources for scripts. */
+function broadScriptSeverity(surfaces, matches) {
+  const open = surfaces.filter((values) => values.some(matches));
+  if (open.length === 0) return null;
+  return open.every((values) => hasCspKeyword(values, "'strict-dynamic'")) ? 'warning' : 'critical';
+}
+
+function isEmptySourceList(value) {
+  const items = Array.isArray(value) ? value : [value];
+  return items.every((item) => typeof item === 'string' && splitCspAsciiWhitespace(item).length === 0);
 }
 
 function normalizeAuditValues(value) {
@@ -488,6 +509,7 @@ function auditCsp(input, options = {}) {
   for (const key of Object.keys(directives)) {
     if (!CSP_ASCII_ONLY_RE.test(key)) continue;
     const name = asciiLowerCase(key);
+    if (usePolicyObjectSemantics && (directives[key] === undefined || directives[key] === null)) continue;
     if (usePolicyObjectSemantics && directives[key] === false) {
       delete normalized[name];
       continue;
@@ -498,7 +520,7 @@ function auditCsp(input, options = {}) {
     }
     const values = normalizeAuditValues(directives[key]);
     if (usePolicyObjectSemantics) {
-      if (values === null || (!CSP_BOOLEAN.has(name) && values.length === 0)) {
+      if (values === null || (!CSP_BOOLEAN.has(name) && values.length === 0 && !isEmptySourceList(directives[key]))) {
         delete normalized[name];
         continue;
       }
@@ -521,11 +543,14 @@ function auditCsp(input, options = {}) {
   const effectiveScript = hasScriptSrc ? scriptSrc : fallback;
   const effectiveScriptElem = hasScriptElem ? scriptElem : effectiveScript;
   const effectiveScriptAttr = hasScriptAttr ? scriptAttr : effectiveScript;
+  const scriptSurfaces = [effectiveScript, effectiveScriptElem, effectiveScriptAttr];
   const effectiveAnyScript = Array.from(new Set(effectiveScript.concat(effectiveScriptElem, effectiveScriptAttr)));
   const findings = [];
 
   if (!hasDefaultSrc) {
     findings.push(findCsp(normalized, 'MISSING_DEFAULT_SRC', 'warning', 'default-src', 'No default-src fallback is defined.', "Add default-src 'none' to deny unlisted resource types."));
+  } else if (fallback.some(isBroadCspSource)) {
+    findings.push(findCsp(normalized, 'WEAK_DEFAULT_SRC', 'warning', 'default-src', 'default-src allows any host for unlisted resource types.', "Set default-src 'none' or 'self'."));
   }
   const objectSrc = cspValues(normalized, 'object-src');
   const hasObjectSrc = hasCspDirective(normalized, 'object-src');
@@ -576,21 +601,24 @@ function auditCsp(input, options = {}) {
   if (inlineSeverity !== null) {
     findings.push(findCsp(normalized, 'UNSAFE_INLINE', inlineSeverity, inlineDirective, "'unsafe-inline' permits inline script execution.", 'Use a nonce or hash instead of unsafe-inline.'));
   }
-  if (effectiveAnyScript.indexOf('*') !== -1) {
-    findings.push(findCsp(normalized, 'WILDCARD_SCRIPT_SRC', 'critical', 'script-src', 'Wildcard script source allows scripts from any host.', 'Use an explicit allowlist, nonce or hash policy.'));
+  const wildcardSeverity = broadScriptSeverity(scriptSurfaces, isAnyHostSource);
+  if (wildcardSeverity !== null) {
+    findings.push(findCsp(normalized, 'WILDCARD_SCRIPT_SRC', wildcardSeverity, 'script-src', 'Wildcard script source allows scripts from any host.', 'Use an explicit allowlist, nonce or hash policy.'));
   }
-  if (effectiveAnyScript.some((v) => !isDataScheme(v) && isSchemeSource(v))) {
-    findings.push(findCsp(normalized, 'SCHEME_WILDCARD_SCRIPT_SRC', 'critical', 'script-src', 'A bare scheme source allows scripts from any host on that scheme.', 'Use an explicit allowlist, nonce or hash policy.'));
+  const schemeSeverity = broadScriptSeverity(scriptSurfaces, (v) => !isDataScheme(v) && isSchemeSource(v));
+  if (schemeSeverity !== null) {
+    findings.push(findCsp(normalized, 'SCHEME_WILDCARD_SCRIPT_SRC', schemeSeverity, 'script-src', 'A bare scheme source allows scripts from any host on that scheme.', 'Use an explicit allowlist, nonce or hash policy.'));
   }
   const attrHasUnsafeInline = hasCspKeyword(effectiveScriptAttr, "'unsafe-inline'");
-  const attrHasBroadSource = effectiveScriptAttr.some(isBroadCspSource);
-  if (attrHasUnsafeInline || attrHasBroadSource) {
+  const attrBroadSeverity = broadScriptSeverity([effectiveScriptAttr], isBroadCspSource);
+  if (attrHasUnsafeInline || attrBroadSeverity !== null) {
     const attrInlineMitigated = effectiveScriptAttr.some(isInlineMitigation);
-    const attrSeverity = attrHasBroadSource || !attrInlineMitigated ? 'critical' : 'warning';
+    const attrSeverity = attrBroadSeverity === 'critical' || (attrHasUnsafeInline && !attrInlineMitigated) ? 'critical' : 'warning';
     findings.push(findCsp(normalized, 'UNSAFE_SCRIPT_SRC_ATTR', attrSeverity, 'script-src-attr', 'script-src-attr permits inline event handlers or any host.', "Set script-src-attr 'none' and bind events with addEventListener."));
   }
-  if (effectiveAnyScript.some(isDataScheme)) {
-    findings.push(findCsp(normalized, 'DATA_URI_SCRIPT', 'critical', 'script-src', 'data: URLs can execute script.', 'Remove data: from script sources.'));
+  const dataSeverity = broadScriptSeverity(scriptSurfaces, isDataScheme);
+  if (dataSeverity !== null) {
+    findings.push(findCsp(normalized, 'DATA_URI_SCRIPT', dataSeverity, 'script-src', 'data: URLs can execute script.', 'Remove data: from script sources.'));
   }
   if (effectiveAnyScript.some((v) => /^'sha1-/i.test(v))) {
     findings.push(findCsp(normalized, 'WEAK_HASH_ALGORITHM', 'warning', 'script-src', 'SHA-1 hashes are collision prone.', 'Use sha256, sha384 or sha512 hashes.'));
