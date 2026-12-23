@@ -114,4 +114,11 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.deepEqual(response.headers.getSetCookie(), ['a=1; Path=/; HttpOnly; Secure', 'b=2; Path=/; HttpOnly; Secure']);
     assert.equal(response.headers.get('X-Frame-Options'), 'DENY');
   });
+
+  test(label + ': responses that cannot be rebuilt pass through unchanged', () => {
+    const failed = Response.error();
+    assert.equal(withSecurityHeaders(() => failed)({}), failed);
+    const upgrade = Object.defineProperty(new Response(null), 'status', { value: 101 });
+    assert.equal(withSecurityHeaders(() => upgrade)({}), upgrade);
+  });
 }

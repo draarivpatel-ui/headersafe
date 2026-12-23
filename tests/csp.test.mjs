@@ -419,7 +419,7 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     const built = auditCsp(buildCsp(policy));
     assert.equal(result.ok, false);
     assert.equal(result.directives['script-src-elem'], undefined);
-    assert.equal(result.directives['script-src-attr'], undefined);
+    assert.deepEqual(result.directives['script-src-attr'], []);
     assert.deepEqual(result.directives, built.directives);
     assert.equal(result.findings.find((f) => f.id === 'UNSAFE_INLINE').severity, 'critical');
   });
@@ -454,6 +454,50 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
   test(label + ': auditCsp recognizes object-src NONE with ASCII case-insensitivity', () => {
     const result = auditCsp("default-src 'none'; object-src 'NONE'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'none'");
     assert.equal(result.findings.some((f) => f.id === 'MISSING_OBJECT_SRC_NONE'), false);
+  });
+
+  test(label + ': buildCsp keeps a preset directive when an override is undefined or null', () => {
+    const header = buildCsp({ preset: 'strict', 'frame-ancestors': undefined, 'form-action': null });
+    assert.equal(header, buildCsp({ preset: 'strict' }));
+    assert.doesNotMatch(buildCsp({ preset: 'strict', 'frame-ancestors': false }), /frame-ancestors/);
+  });
+
+  test(label + ': buildCsp keeps an empty source list as a directive that allows nothing', () => {
+    assert.match(buildCsp({ preset: 'strict', 'frame-ancestors': [] }), /; frame-ancestors;/);
+    assert.equal(buildCsp('default-src *; object-src; sandbox'), 'default-src *; object-src; sandbox');
+    assert.equal(buildCsp({ sandbox: [] }), 'sandbox');
+  });
+
+  test(label + ': a header with two policies is refused instead of read as one', () => {
+    const both = "default-src 'none', script-src 'self'";
+    throwsCode(() => parseCsp(both), CODE.CSP_SOURCE);
+    throwsCode(() => auditCsp(both), CODE.CSP_SOURCE);
+  });
+
+  test(label + ': auditCsp flags every host source that is only a wildcard', () => {
+    const base = "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src ";
+    for (const source of ['*', 'https://*', '*:*', '*:443', 'https://*:443', 'https://*/js/']) {
+      const finding = auditCsp(base + source).findings.find((f) => f.id === 'WILDCARD_SCRIPT_SRC');
+      assert.equal(finding && finding.severity, 'critical', source);
+    }
+    assert.deepEqual(auditCsp(base + 'https://*.example.com *.cdn.example').findings, []);
+  });
+
+  test(label + ": auditCsp treats sources that 'strict-dynamic' switches off as a warning", () => {
+    const base = "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src ";
+    const result = auditCsp(base + "'nonce-abcdefgh1234' 'strict-dynamic' 'unsafe-inline' https:");
+    assert.equal(result.ok, true);
+    assert.equal(result.findings.find((f) => f.id === 'SCHEME_WILDCARD_SCRIPT_SRC').severity, 'warning');
+    assert.equal(auditCsp(base + "'nonce-abcdefgh1234' https:").ok, false);
+    assert.equal(auditCsp(base + "'nonce-abcdefgh1234' 'strict-dynamic' https:; script-src-elem https:").ok, false);
+  });
+
+  test(label + ': auditCsp flags a weak default-src', () => {
+    const rest = "; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    for (const source of ['*', 'https:', 'https://*']) {
+      assert.deepEqual(auditCsp('default-src ' + source + rest).findings.map((f) => f.id), ['WEAK_DEFAULT_SRC'], source);
+    }
+    assert.deepEqual(auditCsp("default-src 'self'" + rest).findings, []);
   });
 }
 
