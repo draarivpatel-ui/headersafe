@@ -38,7 +38,8 @@ formed header.
 
 ## Security design notes
 
-The core module has no imports and no runtime dependencies. The CommonJS build
+The core module has no static imports and no runtime dependencies. On Node 18 it
+loads `node:crypto` for nonces. The CommonJS build
 is generated from the same ESM source, so the two formats cannot drift
 semantically. Header values pass through a single guard that rejects CR, LF,
 NUL and C0/DEL/U+2028/U+2029 control characters. Sensitive headers add stricter
