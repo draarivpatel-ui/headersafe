@@ -709,7 +709,7 @@ function validateOriginString(origin, field = 'origin', allowNull = false) {
   if (authority.indexOf('@') !== -1) {
     fail(CODE.CORS_ORIGIN, 'userinfo is not allowed in an origin', field, origin);
   }
-  const hostMatch = /^(\[[0-9A-Fa-f:.]+\]|[a-zA-Z0-9.-]+)(?::([0-9]+))?$/.exec(authority);
+  const hostMatch = /^(\[[0-9A-Fa-f:.]+\]|[a-zA-Z0-9._-]+)(?::([0-9]+))?$/.exec(authority);
   if (!hostMatch) {
     fail(CODE.CORS_ORIGIN, 'invalid origin authority', field, origin);
   }
@@ -744,7 +744,9 @@ function validateAllowedOriginPattern(pattern, allowWildcard) {
   const prefix = 'https://*.';
   if (!pattern.startsWith(prefix)) {
     try {
-      return validateOriginString(pattern, 'origin', false);
+      const exact = validateOriginString(pattern, 'origin', false);
+      // Browsers never send the default port, so a configured one is dropped.
+      return exact.replace(exact.startsWith('https:') ? /:443$/ : /:80$/, '');
     } catch (error) {
       fail(CODE.CORS_CONFIG, 'invalid allowed origin pattern', 'origin', pattern);
     }
@@ -768,7 +770,8 @@ function matchesOriginPattern(pattern, origin) {
   if (!origin.startsWith('https://')) return false;
   const host = origin.slice('https://'.length);
   if (host.indexOf(':') !== -1 || host.indexOf('.') === -1) return false;
-  return host.endsWith('.' + suffix);
+  if (!host.endsWith('.' + suffix)) return false;
+  return host.slice(0, -suffix.length - 1).split('.').every((label) => label !== '');
 }
 
 export function createCorsPolicy(config = {}) {

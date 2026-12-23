@@ -186,6 +186,25 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.ok(Object.isFrozen(policy.config));
     assert.ok(Object.isFrozen(policy.config.methods));
   });
+
+  test(label + ': a wildcard pattern needs at least one real label', () => {
+    const policy = createCorsPolicy({ origin: 'https://*.example.com' });
+    assert.equal(policy.isAllowed('https://.example.com'), false);
+    assert.equal(policy.isAllowed('https://a..example.com'), false);
+    assert.equal(policy.isAllowed('https://a.example.com'), true);
+  });
+
+  test(label + ': host names with an underscore are accepted', () => {
+    assert.equal(createCorsPolicy({ origin: 'https://my_app.example' }).isAllowed('https://my_app.example'), true);
+    assert.equal(createCorsPolicy({ origin: 'https://*.example.com' }).isAllowed('https://my_app.example.com'), true);
+  });
+
+  test(label + ': a default port in the configuration matches the origin browsers send', () => {
+    const policy = createCorsPolicy({ origin: ['https://a.example:443', 'http://a.example:80', 'https://b.example:80'] });
+    assert.deepEqual([...policy.config.patterns], ['https://a.example', 'http://a.example', 'https://b.example:80']);
+    assert.equal(policy.isAllowed('https://a.example'), true);
+    assert.equal(policy.isAllowed('https://b.example'), false);
+  });
 }
 
 test('validateCorsOrigin supports explicit null opt-in', () => {
