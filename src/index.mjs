@@ -51,6 +51,9 @@ function fail(code, reason, field, value) {
 }
 
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+// Permissions-Policy is a structured field dictionary. One invalid key makes
+// the browser drop the whole header (RFC 9651, section 4.2.3.3).
+const FEATURE_RE = /^[a-z*][a-z0-9_\-.*]*$/;
 const CSP_NAME_RE = /^[a-zA-Z0-9-]+$/;
 const COOKIE_OCTET_RE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/;
 const CONTROL_RE = /[\x00-\x1F\x7F\u2028\u2029]/;
@@ -622,7 +625,7 @@ export function auditCsp(input, options = {}) {
   if (hasCspKeyword(effectiveAnyScript, "'unsafe-hashes'")) {
     findings.push(findCsp(normalized, 'UNSAFE_HASHES', 'warning', 'script-src', "'unsafe-hashes' re-enables inline event handler hashes.", 'Avoid inline handlers entirely.'));
   }
-  const allSources = Object.keys(normalized).reduce((acc, key) => acc.concat(normalized[key]), []);
+  const allSources = Object.keys(normalized).flatMap((key) => normalized[key]);
   if (allSources.some((v) => typeof v === 'string' && (v.toLowerCase() === 'http:' || v.toLowerCase().indexOf('http://') === 0))) {
     findings.push(findCsp(normalized, 'INSECURE_SCHEME', 'warning', 'policy', 'A plain HTTP source is present.', 'Use https: sources or upgrade-insecure-requests.'));
   }
@@ -1009,7 +1012,7 @@ export function serializeSafeCookie(name, value, options = {}) {
   if (domain !== undefined) parts.push('Domain=' + domain);
   parts.push('Path=' + path);
   if (options.maxAge !== undefined) {
-    if (!Number.isInteger(options.maxAge) || options.maxAge < 0) {
+    if (!Number.isSafeInteger(options.maxAge) || options.maxAge < 0) {
       fail(CODE.COOKIE_ATTRIBUTE, 'Max-Age must be a non-negative integer', 'maxAge', options.maxAge);
     }
     parts.push('Max-Age=' + String(options.maxAge));
@@ -1155,7 +1158,7 @@ function serializePermissionsPolicy(policy, allowWildcard) {
   }
   const parts = [];
   for (const feature of Object.keys(source).sort()) {
-    if (!TOKEN_RE.test(feature)) {
+    if (!FEATURE_RE.test(feature)) {
       fail(CODE.INVALID_INPUT, 'invalid Permissions-Policy feature name', 'permissionsPolicy', feature);
     }
     const raw = source[feature];
@@ -1193,7 +1196,7 @@ export function buildSecurityHeaders(options = {}) {
       fail(CODE.INVALID_INPUT, 'hsts must be an object or false', 'hsts', hsts);
     }
     const maxAge = hsts.maxAge === undefined ? 31536000 : hsts.maxAge;
-    if (!Number.isInteger(maxAge) || maxAge < 0) {
+    if (!Number.isSafeInteger(maxAge) || maxAge < 0) {
       fail(CODE.INVALID_INPUT, 'HSTS maxAge must be a non-negative integer', 'hsts.maxAge', maxAge);
     }
     let value = 'max-age=' + String(maxAge);

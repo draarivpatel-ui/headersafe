@@ -161,7 +161,7 @@ test('tracked source contains no internal paths or personal data', async () => {
 
 test('README live test count matches the actual test-file count', async () => {
   const files = (await readdir(path.join(root, 'tests'))).filter((name) => name.endsWith('.test.mjs'));
-  assert.equal(files.length, 7);
+  assert.equal(files.length, 8);
   const readme = await readFile(path.join(root, 'README.md'), 'utf8');
-  assert.match(readme, /320 deterministic tests/i);
+  assert.match(readme, /326 deterministic tests/i);
 });
