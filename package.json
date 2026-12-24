@@ -1,6 +1,6 @@
 {
   "name": "headersafe",
-  "version": "1.0.1",
+  "version": "1.1.1",
   "description": "Zero-dependency strict CSP, CORS, cookie and security header hardening for Node.js and Web standards",
   "repository": {
     "type": "git",
