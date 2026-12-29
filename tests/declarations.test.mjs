@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
-const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
 const rootNames = [
   'CODE', 'HeaderSafeError', 'assertSafeHeaderName', 'assertSafeHeaderValue',
