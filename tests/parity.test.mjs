@@ -100,12 +100,20 @@ test('package.json declares correct dual-module entry points', async () => {
   assert.equal(pkg.types, './types/index.d.ts');
   assert.deepEqual(pkg.dependencies, {});
   assert.deepEqual(pkg.devDependencies, { 'fast-check': '4.10.3' });
-  assert.equal(pkg.exports['.'].import, './src/index.mjs');
-  assert.equal(pkg.exports['.'].require, './cjs/index.cjs');
+  assert.equal(pkg.exports['.'].import.types, './types/index.d.ts');
+  assert.equal(pkg.exports['.'].import.default, './src/index.mjs');
+  assert.equal(pkg.exports['.'].require.types, './types/index.d.cts');
+  assert.equal(pkg.exports['.'].require.default, './cjs/index.cjs');
   assert.equal(pkg.exports['.'].types, './types/index.d.ts');
+  assert.equal(pkg.exports['.'].default, './src/index.mjs');
   for (const subpath of ['./csp', './cors', './cookies', './headers', './adapters']) {
     assert.ok(pkg.exports[subpath], 'missing export ' + subpath);
-    assert.equal(pkg.exports[subpath].types, './types/index.d.ts');
+    assert.equal(pkg.exports[subpath].import.types, './types/' + subpath.slice(2) + '.d.ts');
+    assert.equal(pkg.exports[subpath].import.default, './src/' + subpath.slice(2) + '.mjs');
+    assert.equal(pkg.exports[subpath].require.types, './types/index.d.cts');
+    assert.equal(pkg.exports[subpath].require.default, './cjs/index.cjs');
+    assert.equal(pkg.exports[subpath].types, './types/' + subpath.slice(2) + '.d.ts');
+    assert.equal(pkg.exports[subpath].default, './src/' + subpath.slice(2) + '.mjs');
   }
 });
 
@@ -161,7 +169,7 @@ test('tracked source contains no internal paths or personal data', async () => {
 
 test('README live test count matches the actual test-file count', async () => {
   const files = (await readdir(path.join(root, 'tests'))).filter((name) => name.endsWith('.test.mjs'));
-  assert.equal(files.length, 8);
+  assert.equal(files.length, 9);
   const readme = await readFile(path.join(root, 'README.md'), 'utf8');
-  assert.match(readme, /326 deterministic tests/i);
+  assert.match(readme, /332 deterministic tests/i);
 });
