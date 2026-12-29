@@ -1,6 +1,6 @@
 {
   "name": "headersafe",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Zero-dependency strict CSP, CORS, cookie and security header hardening for Node.js and Web standards",
   "repository": {
     "type": "git",
@@ -16,34 +16,76 @@
   "types": "./types/index.d.ts",
   "exports": {
     ".": {
+      "import": {
+        "types": "./types/index.d.ts",
+        "default": "./src/index.mjs"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./cjs/index.cjs"
+      },
       "types": "./types/index.d.ts",
-      "import": "./src/index.mjs",
-      "require": "./cjs/index.cjs"
+      "default": "./src/index.mjs"
     },
     "./csp": {
-      "types": "./types/index.d.ts",
-      "import": "./src/csp.mjs",
-      "require": "./cjs/index.cjs"
+      "import": {
+        "types": "./types/csp.d.ts",
+        "default": "./src/csp.mjs"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./cjs/index.cjs"
+      },
+      "types": "./types/csp.d.ts",
+      "default": "./src/csp.mjs"
     },
     "./cors": {
-      "types": "./types/index.d.ts",
-      "import": "./src/cors.mjs",
-      "require": "./cjs/index.cjs"
+      "import": {
+        "types": "./types/cors.d.ts",
+        "default": "./src/cors.mjs"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./cjs/index.cjs"
+      },
+      "types": "./types/cors.d.ts",
+      "default": "./src/cors.mjs"
     },
     "./cookies": {
-      "types": "./types/index.d.ts",
-      "import": "./src/cookies.mjs",
-      "require": "./cjs/index.cjs"
+      "import": {
+        "types": "./types/cookies.d.ts",
+        "default": "./src/cookies.mjs"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./cjs/index.cjs"
+      },
+      "types": "./types/cookies.d.ts",
+      "default": "./src/cookies.mjs"
     },
     "./headers": {
-      "types": "./types/index.d.ts",
-      "import": "./src/headers.mjs",
-      "require": "./cjs/index.cjs"
+      "import": {
+        "types": "./types/headers.d.ts",
+        "default": "./src/headers.mjs"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./cjs/index.cjs"
+      },
+      "types": "./types/headers.d.ts",
+      "default": "./src/headers.mjs"
     },
     "./adapters": {
-      "types": "./types/index.d.ts",
-      "import": "./src/adapters.mjs",
-      "require": "./cjs/index.cjs"
+      "import": {
+        "types": "./types/adapters.d.ts",
+        "default": "./src/adapters.mjs"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./cjs/index.cjs"
+      },
+      "types": "./types/adapters.d.ts",
+      "default": "./src/adapters.mjs"
     }
   },
   "files": [

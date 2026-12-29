@@ -199,31 +199,3 @@ export declare function fromFetchHeaders(headers: any): Record<string, string>;
 export declare function isNodeResponse(target: unknown): boolean;
 export declare function isFetchHeaders(target: unknown): boolean;
 export declare function withSecurityHeaders<T extends (...args: any[]) => any>(handler: T, options?: SecurityHeaderOptions): T;
-
-declare const headersafe: {
-  CODE: typeof CODE;
-  HeaderSafeError: typeof HeaderSafeError;
-  assertSafeHeaderName: typeof assertSafeHeaderName;
-  assertSafeHeaderValue: typeof assertSafeHeaderValue;
-  hasCrlf: typeof hasCrlf;
-  mergeVary: typeof mergeVary;
-  buildCsp: typeof buildCsp;
-  parseCsp: typeof parseCsp;
-  auditCsp: typeof auditCsp;
-  generateNonce: typeof generateNonce;
-  createCorsPolicy: typeof createCorsPolicy;
-  validateCorsOrigin: typeof validateCorsOrigin;
-  serializeSafeCookie: typeof serializeSafeCookie;
-  parseSetCookie: typeof parseSetCookie;
-  auditSetCookie: typeof auditSetCookie;
-  buildSecurityHeaders: typeof buildSecurityHeaders;
-  applyHeaderRecord: typeof applyHeaderRecord;
-  applySecurityHeaders: typeof applySecurityHeaders;
-  toFetchHeaders: typeof toFetchHeaders;
-  fromFetchHeaders: typeof fromFetchHeaders;
-  isNodeResponse: typeof isNodeResponse;
-  isFetchHeaders: typeof isFetchHeaders;
-  withSecurityHeaders: typeof withSecurityHeaders;
-};
-
-export default headersafe;
