@@ -50,6 +50,25 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.match(reportOnly, /'strict-dynamic'/);
   });
 
+  test(label + ': nonces and hashes written inside the active policy count for both', () => {
+    const hash = "'sha256-YWJjZA=='";
+    const headers = buildSecurityHeaders({
+      csp: { policy: { ...ACTIVE, nonces: 'abcdefgh1234', hashes: hash }, reportOnlyPolicy: { 'default-src': ["'none'"] } }
+    });
+    for (const name of ['Content-Security-Policy', 'Content-Security-Policy-Report-Only']) {
+      assert.match(headers[name], /'nonce-abcdefgh1234'/);
+      assert.ok(headers[name].includes(hash));
+    }
+    const none = buildSecurityHeaders({ csp: { policy: ACTIVE, nonces: 'abcdefgh1234', reportOnlyPolicy: { 'script-src': ["'none'"], nonces: [] } } });
+    assert.equal(none['Content-Security-Policy-Report-Only'], "script-src 'none'");
+  });
+
+  test(label + ': a report-only policy without directives is refused', () => {
+    for (const empty of [{}, '', []]) {
+      throwsCode(() => buildSecurityHeaders({ csp: { policy: ACTIVE, reportOnlyPolicy: empty } }), CODE.INVALID_INPUT);
+    }
+  });
+
   test(label + ': reporting destinations are kept in both policies', () => {
     const headers = buildSecurityHeaders({
       csp: {

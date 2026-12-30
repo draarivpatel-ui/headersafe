@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- A policy given as text can hold `upgrade-insecure-requests`. It was refused, also when the text came from `buildCsp` itself.
+- A policy given as text can hold `upgrade-insecure-requests` and `block-all-mixed-content`. It was refused, also when the text came from `buildCsp` itself.
 
 ## 1.1.2 (2026-12-30)
 

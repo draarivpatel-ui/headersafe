@@ -1210,11 +1210,14 @@ function buildSecondCsp(second, active) {
       if (item[key] !== undefined) fail(CODE.INVALID_INPUT, key + ' has no meaning in this place of reportOnlyPolicy', field, key);
     }
   }
-  const own = typeof second === 'object' && !Array.isArray(second) ? second : {};
-  return buildCsp(second, {
-    nonces: own.nonces === undefined ? active.nonces : own.nonces,
-    hashes: own.hashes === undefined ? active.hashes : own.hashes
-  });
+  // buildCsp takes options beside the policy or inside a policy object.
+  const inside = (policy) => (policy !== null && typeof policy === 'object' && !Array.isArray(policy) ? policy : {});
+  const first = (name) => [inside(second)[name], active[name], inside(active.policy)[name]].find((value) => value !== undefined);
+  const built = buildCsp(second, { nonces: first('nonces'), hashes: first('hashes') });
+  if (built === '') {
+    fail(CODE.INVALID_INPUT, 'reportOnlyPolicy has no directives; leave it out to send none', field, second);
+  }
+  return built;
 }
 
 function buildSecurityHeaders(options = {}) {

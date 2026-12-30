@@ -64,6 +64,9 @@ export interface CspBuildOptions {
 export type CspDirectiveValue = string | boolean | readonly (string | boolean)[];
 export type CspPolicy = Readonly<Record<string, CspDirectiveValue>> | string | readonly (Readonly<Record<string, CspDirectiveValue>> | string)[];
 
+/** Directives with build options such as `preset` or `nonces` beside them. */
+export type CspInlinePolicy = CspBuildOptions & Readonly<Record<string, CspDirectiveValue | CspBuildOptions['hashes']>>;
+
 export interface CspFinding {
   id: string;
   severity: CspSeverity;
@@ -182,7 +185,7 @@ export interface SecurityHeaderOptions {
   crossOriginEmbedderPolicy?: 'require-corp' | 'credentialless' | 'unsafe-none' | false;
   allowUnsafeNone?: boolean;
   frameOptions?: 'DENY' | 'SAMEORIGIN' | false;
-  csp?: CspPolicy | (CspBuildOptions & { policy?: CspPolicy; reportOnly?: boolean; reportOnlyPolicy?: CspPolicy }) | false;
+  csp?: CspPolicy | (CspBuildOptions & { policy?: CspPolicy; reportOnly?: boolean; reportOnlyPolicy?: CspPolicy | CspInlinePolicy }) | false;
 }
 
 /** Node http.ServerResponse, Fetch Headers, or a plain record. */

@@ -10,7 +10,7 @@ Fetch `Headers` and `Response`, Cloudflare Workers, Deno, Bun, and Next.js Edge.
 Ships ESM, CommonJS and strict TypeScript definitions from a single source of truth.
 
 - Zero runtime dependencies and no static imports in the core (Node 18 loads `node:crypto` for nonces)
-- 359 deterministic tests (verified live with `npm test`), run under both `import()` and `require()`
+- 363 deterministic tests (verified live with `npm test`), run under both `import()` and `require()`
 - Every rejection is a typed `HeaderSafeError` with a stable machine-readable code
 - CRLF, control-character, semicolon and non-Latin-1 truncation injection rejected at every boundary
 
@@ -147,7 +147,7 @@ applySecurityHeaders(res, {
 ```
 
 The second policy has its own `preset` and `strictDynamic`. It uses the `nonces`
-and `hashes` of the active policy unless it names its own. `reportOnly: true`
+and `hashes` of the active policy unless it names its own (`nonces: []` for none). `reportOnly: true`
 together with `reportOnlyPolicy` throws, because no policy would be active.
 
 ## CORS
