@@ -269,15 +269,23 @@ function normalizeCspSources(name, input) {
 
 const CSP_INLINE_OPTIONS = new Set(['preset', 'nonces', 'hashes', 'strictDynamic', 'reportOnly']);
 
+function policyFromString(text) {
+  const parsed = parseCspString(text, 'csp');
+  for (const name of CSP_BOOLEAN) {
+    if (parsed[name] !== undefined && parsed[name].length === 0) parsed[name] = true;
+  }
+  return parsed;
+}
+
 function normalizeCspPolicy(policy, options = {}) {
   let source = policy;
   if (source === undefined || source === null) source = {};
   if (typeof source === 'string') {
-    source = parseCspString(source, 'csp');
+    source = policyFromString(source);
   } else if (Array.isArray(source)) {
     const merged = {};
     for (const item of source) {
-      const parsed = typeof item === 'string' ? parseCspString(item, 'csp') : item;
+      const parsed = typeof item === 'string' ? policyFromString(item) : item;
       if (parsed === null || typeof parsed !== 'object') {
         fail(CODE.INVALID_INPUT, 'CSP policy must be an object, string or array', 'policy', item);
       }
@@ -1188,6 +1196,27 @@ function serializePermissionsPolicy(policy, allowWildcard) {
   return parts.join(', ');
 }
 
+// The second policy has its own preset and strictDynamic. The page carries one
+// set of nonces and hashes, so those of the active policy count unless it names its own.
+function buildSecondCsp(second, active) {
+  const field = 'csp.reportOnlyPolicy';
+  if (second === null || second === false) {
+    fail(CODE.INVALID_INPUT, 'reportOnlyPolicy must be a CSP policy; leave it out to send none', field, second);
+  }
+  const refused = ['policy', 'reportOnly', 'reportOnlyPolicy'].concat(Array.isArray(second) ? [...CSP_INLINE_OPTIONS] : []);
+  for (const item of Array.isArray(second) ? second : [second]) {
+    if (typeof item !== 'object' || item === null) continue;
+    for (const key of refused) {
+      if (item[key] !== undefined) fail(CODE.INVALID_INPUT, key + ' has no meaning in this place of reportOnlyPolicy', field, key);
+    }
+  }
+  const own = typeof second === 'object' && !Array.isArray(second) ? second : {};
+  return buildCsp(second, {
+    nonces: own.nonces === undefined ? active.nonces : own.nonces,
+    hashes: own.hashes === undefined ? active.hashes : own.hashes
+  });
+}
+
 function buildSecurityHeaders(options = {}) {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     fail(CODE.INVALID_INPUT, 'security header options must be an object', 'options', options);
@@ -1267,11 +1296,23 @@ function buildSecurityHeaders(options = {}) {
     } else {
       const policy = {};
       for (const key of Object.keys(csp)) {
-        if (key !== 'reportOnly' && key !== 'nonces' && key !== 'hashes' && key !== 'strictDynamic' && key !== 'preset') policy[key] = csp[key];
+        if (key !== 'reportOnly' && key !== 'nonces' && key !== 'hashes' && key !== 'strictDynamic' && key !== 'preset' && key !== 'reportOnlyPolicy') policy[key] = csp[key];
       }
       built = buildCsp(policy, csp);
     }
-    result[csp.reportOnly === true ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy'] = built;
+    const second = typeof csp === 'object' && !Array.isArray(csp) ? csp.reportOnlyPolicy : undefined;
+    if (second === undefined) {
+      result[csp.reportOnly === true ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy'] = built;
+    } else {
+      if (csp.reportOnly === true) {
+        fail(CODE.INVALID_INPUT, 'reportOnly and reportOnlyPolicy cannot be combined, no policy would be active', 'csp.reportOnly', csp.reportOnly);
+      }
+      if (built === '') {
+        fail(CODE.INVALID_INPUT, 'reportOnlyPolicy needs an active policy beside it', 'csp', csp);
+      }
+      result['Content-Security-Policy'] = built;
+      result['Content-Security-Policy-Report-Only'] = buildSecondCsp(second, csp);
+    }
   }
 
   for (const name of Object.keys(result)) {

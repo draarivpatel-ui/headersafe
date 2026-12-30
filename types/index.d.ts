@@ -182,7 +182,7 @@ export interface SecurityHeaderOptions {
   crossOriginEmbedderPolicy?: 'require-corp' | 'credentialless' | 'unsafe-none' | false;
   allowUnsafeNone?: boolean;
   frameOptions?: 'DENY' | 'SAMEORIGIN' | false;
-  csp?: CspPolicy | (CspBuildOptions & { policy?: CspPolicy; reportOnly?: boolean }) | false;
+  csp?: CspPolicy | (CspBuildOptions & { policy?: CspPolicy; reportOnly?: boolean; reportOnlyPolicy?: CspPolicy }) | false;
 }
 
 /** Node http.ServerResponse, Fetch Headers, or a plain record. */

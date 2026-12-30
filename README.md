@@ -10,7 +10,7 @@ Fetch `Headers` and `Response`, Cloudflare Workers, Deno, Bun, and Next.js Edge.
 Ships ESM, CommonJS and strict TypeScript definitions from a single source of truth.
 
 - Zero runtime dependencies and no static imports in the core (Node 18 loads `node:crypto` for nonces)
-- 332 deterministic tests (verified live with `npm test`), run under both `import()` and `require()`
+- 359 deterministic tests (verified live with `npm test`), run under both `import()` and `require()`
 - Every rejection is a typed `HeaderSafeError` with a stable machine-readable code
 - CRLF, control-character, semicolon and non-Latin-1 truncation injection rejected at every boundary
 
@@ -129,6 +129,26 @@ missing `base-uri`, missing `frame-ancestors`, and weak `form-action` and
 plus a concrete recommendation. Host and scheme sources next to
 `'strict-dynamic'` are a warning, because browsers ignore them there. A header that
 holds two policies joined by a comma is refused, so audit each policy on its own.
+
+### Keep the old policy and measure a stricter one
+
+Pass `reportOnlyPolicy` next to your active policy. The response then carries
+both `Content-Security-Policy` (enforced) and `Content-Security-Policy-Report-Only`
+(measured, reports only), so you can watch violation reports for the stricter
+policy before you enforce it:
+
+```js
+applySecurityHeaders(res, {
+  csp: {
+    policy: { 'default-src': ["'self'"], 'script-src': ["'self'"] },
+    reportOnlyPolicy: { preset: 'strict', 'report-uri': '/csp-report' }
+  }
+});
+```
+
+The second policy has its own `preset` and `strictDynamic`. It uses the `nonces`
+and `hashes` of the active policy unless it names its own. `reportOnly: true`
+together with `reportOnlyPolicy` throws, because no policy would be active.
 
 ## CORS
 
