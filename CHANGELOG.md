@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-30)
 
 ### Added
 
@@ -9,9 +9,4 @@
 ### Fixed
 
 - A policy given as text can hold `upgrade-insecure-requests` and `block-all-mixed-content`. It was refused, also when the text came from `buildCsp` itself.
-
-## 1.1.2 (2026-12-30)
-
-### Fixed
-
 - Type declarations now follow the ESM and CommonJS entry points, including the narrow subpath modules.
