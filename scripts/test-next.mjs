@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { once } from 'node:events';
 
 const archive = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (!archive) {
@@ -42,13 +41,16 @@ function write(file, content) {
 async function stop(server) {
   if (server.exitCode !== null) return;
   server.kill('SIGTERM');
-  const done = await Promise.race([
-    once(server, 'exit').then(() => true),
-    new Promise((resolve) => setTimeout(() => resolve(false), 2500))
-  ]);
-  if (!done && server.exitCode === null) {
+  let deadline = Date.now() + 2500;
+  while (server.exitCode === null && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (server.exitCode === null) {
     server.kill('SIGKILL');
-    await once(server, 'exit').catch(() => {});
+    deadline = Date.now() + 2500;
+    while (server.exitCode === null && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 }
 
@@ -76,7 +78,7 @@ async function checkBuiltServer(label) {
   });
   try {
     const response = await requestWhenReady(server, port, '/');
-        const csp = response.headers.get('content-security-policy');
+    const csp = response.headers.get('content-security-policy');
     if (response.status !== 200) throw new Error('middleware route returned ' + response.status);
     if (!csp || !csp.includes('default-src')) throw new Error('middleware response missed the headersafe content security policy');
     if (response.headers.get('referrer-policy') !== 'no-referrer') throw new Error('middleware response missed the headersafe referrer policy');
@@ -91,7 +93,7 @@ try {
   write(path.join(app, 'next.config.mjs'), 'export default {};\n');
   write(path.join(app, 'app', 'layout.jsx'), 'export default function RootLayout({ children }) { return <html><body>{children}</body></html>; }\n');
   write(path.join(app, 'app', 'page.jsx'), 'export default function Page() { return <main>ok</main>; }\n');
-    write(path.join(app, 'middleware.js'), "import { NextResponse } from 'next/server';\nimport { applySecurityHeaders } from 'headersafe';\n\nexport function middleware(request) {\n  const response = NextResponse.next();\n  applySecurityHeaders(response.headers);\n  return response;\n}\n");
+  write(path.join(app, 'middleware.js', "import { NextResponse } from 'next/server';\nimport { applySecurityHeaders } from 'headersafe';\n\nexport function middleware(request) {\n  const response = NextResponse.next();\n  applySecurityHeaders(response.headers);\n  return response;\n}\n");
 
   const install = spawnSync('npm', ['install', '--no-audit', '--no-fund', '--silent', 'next@15', 'react@19', 'react-dom@19', archive], {
     cwd: app,
