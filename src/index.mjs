@@ -237,7 +237,8 @@ function splitCspSources(value, field) {
 function normalizeCspSources(name, input) {
   if (input === undefined || input === null || input === false) return [];
   if (CSP_BOOLEAN.has(name)) {
-    if (input !== true && input !== '' && input !== 'true') {
+    const emptyList = Array.isArray(input) && input.length === 0;
+    if (input !== true && input !== '' && input !== 'true' && !emptyList) {
       fail(CODE.CSP_SOURCE, 'this CSP directive takes no source values', name, input);
     }
     return [];

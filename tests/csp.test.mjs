@@ -55,6 +55,13 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.equal(header, 'upgrade-insecure-requests; block-all-mixed-content');
   });
 
+  test(label + ': buildCsp accepts parsed bare directives', () => {
+    const parsed = parseCsp('upgrade-insecure-requests; sandbox');
+    assert.deepEqual(parsed['upgrade-insecure-requests'], []);
+    assert.deepEqual(parsed.sandbox, []);
+    assert.equal(buildCsp(parsed), 'sandbox; upgrade-insecure-requests');
+  });
+
   test(label + ': buildCsp rejects CRLF and semicolon injection in directives', () => {
     for (const directive of ['script-src\r\nX-Evil: 1', 'script-src;base-uri', 'img\n-src']) {
       throwsCode(() => buildCsp({ [directive]: ["'self'"] }), CODE.CSP_DIRECTIVE, label + ' directive ' + JSON.stringify(directive));
