@@ -661,7 +661,8 @@ function auditCsp(input, options = {}) {
 
 let runtimeCrypto = globalThis.crypto;
 if ((!runtimeCrypto || typeof runtimeCrypto.getRandomValues !== 'function') && typeof process !== 'undefined' && process.versions && process.versions.node) {
-  runtimeCrypto = require('node:crypto').webcrypto;
+  const nodeCryptoSpecifier = ['node', 'crypto'].join(':');
+  runtimeCrypto = require(nodeCryptoSpecifier).webcrypto;
 }
 
 function getCrypto() {

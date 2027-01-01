@@ -34,6 +34,12 @@ jobs:
       - name: Run deterministic test suite
         shell: bash
         run: node --test tests/*.test.mjs
+      - name: Verify the Next.js middleware integration
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        shell: bash
+        run: |
+          archive=$(npm pack --pack-destination /tmp --silent)
+          node scripts/test-next.mjs "/tmp/$archive"
       - name: Run property-based fuzz tests
         shell: bash
         run: npm run test:fuzz
