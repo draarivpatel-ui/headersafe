@@ -36,12 +36,14 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: Verify bundled Node 18 entries
         if: matrix.os == 'ubuntu-latest' && matrix.node == 18
+        timeout-minutes: 10
         shell: bash
         run: |
           archive=$(npm pack --pack-destination /tmp --silent)
           node scripts/test-bundlers.mjs "/tmp/$archive"
       - name: Verify the Next.js middleware integration
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        timeout-minutes: 15
         shell: bash
         run: |
           archive=$(npm pack --pack-destination /tmp --silent)
