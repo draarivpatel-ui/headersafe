@@ -10,7 +10,7 @@ Fetch `Headers` and `Response`, Cloudflare Workers, Deno, Bun, and Next.js Edge.
 Ships ESM, CommonJS and strict TypeScript definitions from a single source of truth.
 
 - Zero runtime dependencies and no static imports in the core (Node 18 loads `node:crypto` for nonces)
-- 365 deterministic tests (verified live with `npm test`), run under both `import()` and `require()`
+- 363 deterministic tests (verified live with `npm test`), run under both `import()` and `require()`
 - Every rejection is a typed `HeaderSafeError` with a stable machine-readable code
 - CRLF, control-character, semicolon and non-Latin-1 truncation injection rejected at every boundary
 
@@ -102,6 +102,8 @@ export function middleware(request) {
   return response;
 }
 ```
+
+The default policy is a strict starting point. Interactive Next.js pages need a nonce-based policy for their scripts; see the strict CSP example below.
 
 ## Strict CSP Level 3
 

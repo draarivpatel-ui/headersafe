@@ -95,7 +95,7 @@ try {
   write(path.join(app, 'app', 'page.jsx'), 'export default function Page() { return <main>ok</main>; }\n');
   write(path.join(app, 'middleware.js'), "import { NextResponse } from 'next/server';\nimport { applySecurityHeaders } from 'headersafe';\n\nexport function middleware(request) {\n  const response = NextResponse.next();\n  applySecurityHeaders(response.headers);\n  return response;\n}\n");
 
-  const install = spawnSync('npm', ['install', '--no-audit', '--no-fund', '--silent', 'next@15', 'react@19', 'react-dom@19', archive], {
+  const install = spawnSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--silent', 'next@15.5.31', 'react@19.3.1', 'react-dom@19.3.1', archive], {
     cwd: app,
     env,
     encoding: 'utf8',

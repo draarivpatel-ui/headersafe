@@ -20,9 +20,9 @@ const EXPORT_NAMES = [
 ];
 
 let body = source;
-const nodeCryptoImport = "runtimeCrypto = (await import(nodeCryptoSpecifier)).webcrypto;";
+const nodeCryptoImport = "runtimeCrypto = (await import(/* webpackMode: \"eager\" */ '#node-crypto')).webcrypto;";
 if (!body.includes(nodeCryptoImport)) throw new Error('CJS transform could not find the Node crypto fallback');
-body = body.replace(nodeCryptoImport, "runtimeCrypto = require(nodeCryptoSpecifier).webcrypto;");
+body = body.replace(nodeCryptoImport, "runtimeCrypto = require('#node-crypto').webcrypto;");
 body = body.replace(/^export const /gm, 'const ');
 body = body.replace(/^export class /gm, 'class ');
 body = body.replace(/^export function /gm, 'function ');
