@@ -109,7 +109,7 @@ const commonjsModule = require('@rollup/plugin-commonjs');
 const commonjs = commonjsModule.default || commonjsModule;
 const resolveModule = require('@rollup/plugin-node-resolve');
 const nodeResolve = resolveModule.nodeResolve || resolveModule.default;
-const [project, entry, outfile, format] = process.argv.slice(2);
+const [project, entry, outdir, format] = process.argv.slice(2);
 const warnings = [];
 const bundle = await rollup({
   input: path.join(project, entry),
@@ -118,7 +118,13 @@ const bundle = await rollup({
     warnings.push(String(warning.message || warning));
   }
 });
-await bundle.write({ file: path.join(project, outfile), format, inlineDynamicImports: true });
+const extension = format === 'es' ? 'mjs' : 'cjs';
+await bundle.write({
+  dir: path.join(project, outdir),
+  format,
+  entryFileNames: 'bundle.' + extension,
+  chunkFileNames: 'chunk-[hash].' + extension
+});
 await bundle.close();
 console.log(JSON.stringify({ warnings }));
 `);
@@ -177,13 +183,13 @@ async function buildProject(project) {
     execute(path.join(project, outdir, outfile), project, 'webpack ' + kind + ' bundle');
   }
   const rollupJobs = [
-    ['esm', 'entry-esm.mjs', 'rollup-esm.mjs', 'es'],
-    ['cjs', 'entry-cjs.cjs', 'rollup-cjs.cjs', 'cjs']
+    ['esm', 'entry-esm.mjs', 'dist-rollup-esm', 'bundle.mjs', 'es'],
+    ['cjs', 'entry-cjs.cjs', 'dist-rollup-cjs', 'bundle.cjs', 'cjs']
   ];
-  for (const [kind, entry, outfile, format] of rollupJobs) {
-    const result = run(node, [path.join(scratch, 'run-rollup.mjs'), project, entry, outfile, format], { timeout: 120000, label: 'rollup ' + kind });
+  for (const [kind, entry, outdir, outfile, format] of rollupJobs) {
+    const result = run(node, [path.join(scratch, 'run-rollup.mjs'), project, entry, outdir, format], { timeout: 120000, label: 'rollup ' + kind });
     outputs.rollupWarnings[kind] = parseJsonOutput(result, 'rollup ' + kind).warnings;
-    execute(path.join(project, outfile), project, 'rollup ' + kind + ' bundle');
+    execute(path.join(project, outdir, outfile), project, 'rollup ' + kind + ' bundle');
   }
   return outputs;
 }
