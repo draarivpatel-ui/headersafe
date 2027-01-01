@@ -103,7 +103,7 @@ export function middleware(request) {
 }
 ```
 
-The default policy is a strict starting point. Interactive Next.js pages need a nonce-based policy for their scripts; see the strict CSP example below.
+The default policy is a strict starting point. Interactive Next.js pages need a nonce-based policy for their scripts; see [Next.js's Content Security Policy guide](https://nextjs.org/docs/app/guides/content-security-policy) and the strict CSP example below.
 
 ## Strict CSP Level 3
 
