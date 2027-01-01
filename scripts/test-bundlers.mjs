@@ -118,7 +118,7 @@ const bundle = await rollup({
     warnings.push(String(warning.message || warning));
   }
 });
-await bundle.write({ file: path.join(project, outfile), format });
+await bundle.write({ file: path.join(project, outfile), format, inlineDynamicImports: true });
 await bundle.close();
 console.log(JSON.stringify({ warnings }));
 `);
