@@ -78,6 +78,13 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     throwsCode(() => parseCsp("default-src 'self'ĊX-Evil: 1"), CODE.HEADER_VALUE, label + ' parsed latin-1 truncation');
   });
 
+  test(label + ': buildCsp rejects non-ASCII sources', () => {
+    for (const source of ['https://é.example', 'é.example', 'https://example.com/é']) {
+      throwsCode(() => buildCsp({ 'script-src': [source] }), CODE.CSP_SOURCE, label + ' non-ASCII source ' + JSON.stringify(source));
+    }
+    assert.equal(buildCsp({ 'script-src': ['https://xn--9ca.example'] }), 'script-src https://xn--9ca.example');
+  });
+
   test(label + ': buildCsp rejects comma injection in sources', () => {
     throwsCode(() => buildCsp({ 'script-src': ['https://a.example, https://evil.example'] }), CODE.CSP_SOURCE);
   });

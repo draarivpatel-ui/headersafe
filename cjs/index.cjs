@@ -235,6 +235,9 @@ function splitCspSources(value, field) {
     fail(CODE.CSP_SOURCE, 'semicolon or comma is not allowed in a CSP source', field, value);
   }
   assertSafeHeaderValue(value, field);
+  if (!CSP_ASCII_ONLY_RE.test(value)) {
+    fail(CODE.CSP_SOURCE, 'CSP sources must be ASCII; use punycode for internationalized names', field, value);
+  }
   return splitCspAsciiWhitespace(value);
 }
 
