@@ -85,6 +85,7 @@ for (const [label, api] of APIs.map((api, i) => [i === 0 ? 'ESM' : 'CJS', api]))
     assert.equal(buildCsp({ 'script-src': ['https://xn--9ca.example'] }), 'script-src https://xn--9ca.example');
     throwsCode(() => buildCsp("default-src 'self'; script-src https://é.example"), CODE.CSP_SOURCE, label + ' string policy non-ASCII directive');
     throwsCode(() => buildCsp(["default-src 'self'; script-src https://é.example"]), CODE.CSP_SOURCE, label + ' array string policy non-ASCII directive');
+    throwsCode(() => auditCsp(["default-src 'self'; script-src https://é.example"]), CODE.CSP_SOURCE, label + ' audit array string policy non-ASCII directive');
   });
 
   test(label + ': buildCsp rejects comma injection in sources', () => {

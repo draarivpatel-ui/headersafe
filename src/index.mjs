@@ -212,7 +212,7 @@ function parseCspString(header, field = 'csp', strictAscii = false) {
     const trimmed = trimCspAsciiWhitespace(part);
     if (trimmed === '') continue;
     if (!CSP_ASCII_ONLY_RE.test(trimmed)) {
-      if (strictAscii) fail(CODE.CSP_SOURCE, 'CSP source expressions must be ASCII; use punycode for internationalized names', field, trimmed);
+      if (strictAscii) fail(CODE.CSP_SOURCE, 'CSP source expressions must be ASCII; use punycode for an internationalized host name and percent-encoding for a non-ASCII path', field, trimmed);
       continue;
     }
     const pieces = splitCspAsciiWhitespace(trimmed);
@@ -235,7 +235,7 @@ function splitCspSources(value, field) {
   }
   assertSafeHeaderValue(value, field);
   if (!CSP_ASCII_ONLY_RE.test(value)) {
-    fail(CODE.CSP_SOURCE, 'CSP sources must be ASCII; use punycode for internationalized names', field, value);
+    fail(CODE.CSP_SOURCE, 'CSP sources must be ASCII; use punycode for an internationalized host name and percent-encoding for a non-ASCII path', field, value);
   }
   return splitCspAsciiWhitespace(value);
 }
