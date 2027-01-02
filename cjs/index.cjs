@@ -206,7 +206,7 @@ const CSP_PRESETS = Object.freeze({
   })
 });
 
-function parseCspString(header, field = 'csp') {
+function parseCspString(header, field = 'csp', strictAscii = false) {
   assertSafeHeaderValue(header, field);
   if (header.indexOf(',') !== -1) {
     fail(CODE.CSP_SOURCE, 'a comma separates two CSP policies, handle each policy on its own', field, header);
@@ -215,7 +215,10 @@ function parseCspString(header, field = 'csp') {
   for (const part of header.split(';')) {
     const trimmed = trimCspAsciiWhitespace(part);
     if (trimmed === '') continue;
-    if (!CSP_ASCII_ONLY_RE.test(trimmed)) continue;
+    if (!CSP_ASCII_ONLY_RE.test(trimmed)) {
+      if (strictAscii) fail(CODE.CSP_SOURCE, 'CSP source expressions must be ASCII; use punycode for internationalized names', field, trimmed);
+      continue;
+    }
     const pieces = splitCspAsciiWhitespace(trimmed);
     const name = asciiLowerCase(pieces[0]);
     if (!CSP_NAME_RE.test(name)) {
@@ -274,7 +277,7 @@ function normalizeCspSources(name, input) {
 const CSP_INLINE_OPTIONS = new Set(['preset', 'nonces', 'hashes', 'strictDynamic', 'reportOnly']);
 
 function policyFromString(text) {
-  const parsed = parseCspString(text, 'csp');
+  const parsed = parseCspString(text, 'csp', true);
   for (const name of CSP_BOOLEAN) {
     if (parsed[name] !== undefined && parsed[name].length === 0) parsed[name] = true;
   }
